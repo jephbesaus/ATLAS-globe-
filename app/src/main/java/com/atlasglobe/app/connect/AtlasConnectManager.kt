@@ -134,7 +134,7 @@ private fun dbg(line: String) { runCatching {
 
     // ---- appelés par le service VPN ----
     fun onTunnelUp() { main.post { if (status == Status.CONNECTING) status = Status.ON } }
-    fun onFailed(msg: String) { dbg("onFailed appele : " + msg.take(60)); runCatching { SingBoxCore.stop() }; runCatching { AtlasVpnService.instance?.shutdown() }; runCatching { app.stopService(Intent(app, AtlasVpnService::class.java)) }; dbg("onFailed termine, instance=" + (AtlasVpnService.instance != null)); main.post { status = Status.OFF; message = msg } }
+    fun onFailed(msg: String) { dbg("onFailed appele : " + msg.filter { it.code >= 32 }.take(900)); runCatching { SingBoxCore.stop() }; runCatching { AtlasVpnService.instance?.shutdown() }; runCatching { app.stopService(Intent(app, AtlasVpnService::class.java)) }; dbg("onFailed termine, instance=" + (AtlasVpnService.instance != null)); main.post { status = Status.OFF; message = msg } }
     fun onStopped() { runCatching { SingBoxCore.stop() }; main.post { status = Status.OFF } }
 
     /** Chaque flux de l'application passe par le serveur de la configuration ; en cas d'échec on essaie le nœud suivant. */

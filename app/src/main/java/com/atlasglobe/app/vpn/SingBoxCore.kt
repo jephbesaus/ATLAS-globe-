@@ -23,7 +23,7 @@ object SingBoxCore {
     @Volatile private var proc: Process? = null
     @Volatile private var port = 0
     @Volatile var lastError = ""; private set
-    fun logTail(): String = tail.toList().takeLast(4).joinToString(" | ").take(400)
+    fun logTail(): String = tail.toList().takeLast(4).joinToString(" | ").filter { it.code >= 32 }.take(900)
     private val tail = ConcurrentLinkedQueue<String>()
 
     /** Configuration complète : une entrée SOCKS locale, les sorties données par le panel, et le test de vitesse si plusieurs nœuds. */
