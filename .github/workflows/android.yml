@@ -22,7 +22,7 @@ jobs:
 
       - name: Télécharger le moteur sing-box officiel (arm64 et armv7)
         env:
-          SB_VERSION: "1.13.14"
+          SB_VERSION: "1.14.6"
         run: |
           set -e
           for pair in "arm64:arm64-v8a" "arm:armeabi-v7a"; do
