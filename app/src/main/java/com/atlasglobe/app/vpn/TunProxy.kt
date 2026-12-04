@@ -12,6 +12,24 @@ import kotlin.concurrent.thread
 
 object TunnelStats { @Volatile var rx = 0L; @Volatile var tx = 0L }
 
+/** Limite de débit choisie par l'utilisateur (octets par seconde, 0 = illimité), appliquée aux téléchargements. */
+object Throttle {
+    @Volatile var bps = 0L
+    private var t = 0L
+    fun pace(bytes: Int) {
+        val b = bps
+        if (b <= 0L || bytes <= 0) return
+        var wait = 0L
+        synchronized(this) {
+            val now = System.nanoTime()
+            if (t < now) t = now
+            t += bytes * 1_000_000_000L / b
+            wait = t - now
+        }
+        if (wait > 20_000_000L) try { Thread.sleep(wait / 1_000_000L) } catch (e: InterruptedException) { }
+    }
+}
+
 /**
  * Mini pile TCP/IP locale ("tun2socks") : lit les paquets IPv4 du VPN, termine les connexions TCP de l'application,
  * et envoie chaque flux au revendeur par un tunnel authentifié par jeton. Le DNS passe aussi par le tunnel (DNS sur TCP).
@@ -177,7 +195,7 @@ class TunProxy(
         try {
             val inp = s.getInputStream()
             while (!c.closed) {
-                val n = inp.read(buf); if (n < 0) break
+                val n = inp.read(buf); if (n < 0) break; Throttle.pace(n)
                 var off = 0
                 while (off < n && !c.closed) {
                     val seg = minOf(MSS, n - off)

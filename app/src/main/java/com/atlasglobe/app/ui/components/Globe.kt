@@ -13,9 +13,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
-/** Globe filaire blanc, dessiné en code (0 Mo d'image). rotation en radians. */
+/** Globe filaire, dessiné en code (0 Mo d'image). rotation en radians. Blanc par défaut ; la couleur peut changer (vert quand le VPN est allumé). */
 @Composable
-fun GlobeCanvas(rotation: Float, size: Dp = 140.dp, modifier: Modifier = Modifier) {
+fun GlobeCanvas(rotation: Float, size: Dp = 140.dp, modifier: Modifier = Modifier, color: Color = Color.White) {
     Canvas(modifier.size(size)) {
         val r = this.size.minDimension / 2f * 0.96f
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
@@ -29,7 +29,7 @@ fun GlobeCanvas(rotation: Float, size: Dp = 140.dp, modifier: Modifier = Modifie
             val z = y0 * sin(tilt) + z0 * cos(tilt)
             return Triple(c.x + x * r, c.y - y * r, z)
         }
-        drawCircle(Color.White, r, c, style = Stroke(w * 1.3f))
+        drawCircle(color, r, c, style = Stroke(w * 1.3f))
         val steps = 48
         // Méridiens
         for (i in 0 until 12) {
@@ -40,7 +40,7 @@ fun GlobeCanvas(rotation: Float, size: Dp = 140.dp, modifier: Modifier = Modifie
                 val (x, y, z) = proj(lat, lon)
                 if (z > 0) { if (pen) p.lineTo(x, y) else { p.moveTo(x, y); pen = true } } else pen = false
             }
-            drawPath(p, Color.White, style = Stroke(w))
+            drawPath(p, color, style = Stroke(w))
         }
         // Parallèles
         for (j in -4..4) {
@@ -51,7 +51,42 @@ fun GlobeCanvas(rotation: Float, size: Dp = 140.dp, modifier: Modifier = Modifie
                 val (x, y, z) = proj(lat, lon)
                 if (z > 0) { if (pen) p.lineTo(x, y) else { p.moveTo(x, y); pen = true } } else pen = false
             }
-            drawPath(p, Color.White, style = Stroke(w))
+            drawPath(p, color, style = Stroke(w))
+        }
+    }
+}
+
+/** Globe de points, plus moderne : les points de devant brillent, ceux de derrière s'estompent. Tourne lentement. */
+@Composable
+fun DotGlobe(rotation: Float, size: Dp, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val r = this.size.minDimension / 2f * 0.94f
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val dot = (this.size.minDimension / 300f).coerceAtLeast(1f) * 2.4f
+        val tilt = 0.35f
+        val twoPi = 2f * PI.toFloat()
+        var lat = -80
+        while (lat <= 80) {
+            val la = lat * PI.toFloat() / 180f
+            val n = max(6, (72f * cos(la)).roundToInt())
+            for (k in 0 until n) {
+                val lo = rotation + k * (twoPi / n)
+                val x = cos(la) * sin(lo)
+                val y0 = sin(la)
+                val z0 = cos(la) * cos(lo)
+                val y = y0 * cos(tilt) - z0 * sin(tilt)
+                val z = y0 * sin(tilt) + z0 * cos(tilt)
+                if (z > -0.2f) {
+                    val depth = ((z + 0.2f) / 1.2f).coerceIn(0f, 1f)
+                    drawCircle(
+                        color = color.copy(alpha = (0.10f + 0.90f * depth).coerceIn(0.05f, 1f)),
+                        radius = dot * (0.55f + 0.45f * depth),
+                        center = Offset(cx + x * r, cy - y * r)
+                    )
+                }
+            }
+            lat += 10
         }
     }
 }
@@ -66,7 +101,7 @@ fun rememberGlobeRotation(durationMs: Int = 12000): State<Float> {
 }
 
 @Composable
-fun SpinningGlobe(size: Dp = 140.dp, modifier: Modifier = Modifier) {
+fun SpinningGlobe(size: Dp = 140.dp, modifier: Modifier = Modifier, color: Color = Color.White) {
     val rot by rememberGlobeRotation()
-    GlobeCanvas(rot, size, modifier)
+    GlobeCanvas(rot, size, modifier, color)
 }

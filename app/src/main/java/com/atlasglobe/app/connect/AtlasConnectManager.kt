@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.pm.PackageInfoCompat
 import com.atlasglobe.app.data.Api
 import com.atlasglobe.app.notify.NotificationHelper
 import com.atlasglobe.app.sync.ServerSync
@@ -14,22 +16,31 @@ import com.atlasglobe.app.vpn.AtlasVpnService
 import com.atlasglobe.app.vpn.OutboundConfig
 import com.atlasglobe.app.vpn.Outbounds
 import com.atlasglobe.app.vpn.SingBoxCore
+import com.atlasglobe.app.vpn.Throttle
+import com.atlasglobe.app.vpn.TunnelStats
+import org.json.JSONArray
 import org.json.JSONObject
+import java.net.InetSocketAddress
 import java.net.Socket
 
 data class AcTariff(val id: Int, val label: String, val price: Int, val days: Int)
-data class AcState(val name: String, val balance: Int, val expiresAt: Long, val active: Boolean, val hasConfig: Boolean, val suspended: Boolean, val tariffs: List<AcTariff>)
+data class AcState(
+    val name: String, val balance: Int, val expiresAt: Long, val active: Boolean, val hasConfig: Boolean, val suspended: Boolean, val tariffs: List<AcTariff>,
+    val freeMs: Long = 0L, val latest: Int = 0, val updateUrl: String = "", val updateNote: String = ""
+)
+/** Un serveur affiché au client : « Serveur + nom », une étiquette libre (ex. « Ultra rapide ») et l'accès gratuit ou payant. */
+data class AcServer(val id: Int, val name: String, val country: String, val access: String, val speed: String) { val free: Boolean get() = access == "free" }
+class RewardTicket(val nonce: String, val videos: Int, val grantMs: Long)
 
 /**
- * Atlas Connect : le client colle son token (délivré par le panel admin), puis un seul bouton power.
- * L'application ne contient aucune configuration VPN : elle reçoit celle que l'administration a donnée à ce client
- * et fait passer tout le trafic par ce serveur.
+ * Atlas Connect : le client colle son token (délivré par le panel admin), choisit un pays puis un serveur, puis un seul bouton power.
+ * L'application ne contient aucune configuration VPN : elle reçoit celle du serveur choisi et fait passer tout le trafic par lui.
  */
 object AtlasConnectManager {
-private fun dbg(line: String) { runCatching {
-    val f = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "atlas_debug.txt")
-    f.appendText(java.text.SimpleDateFormat("HH:mm:ss.SSS").format(java.util.Date()) + " " + line + "\n")
-} }
+    private fun dbg(line: String) { runCatching {
+        val f = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "atlas_debug.txt")
+        f.appendText(java.text.SimpleDateFormat("HH:mm:ss.SSS").format(java.util.Date()) + " " + line + "\n")
+    } }
 
     enum class Status { OFF, CONNECTING, ON }
     private lateinit var app: Context
@@ -37,6 +48,21 @@ private fun dbg(line: String) { runCatching {
     var status by mutableStateOf(Status.OFF); private set
     var message by mutableStateOf(""); private set
     var state by mutableStateOf<AcState?>(null); private set
+    var servers by mutableStateOf<List<AcServer>>(emptyList()); private set
+    var selected by mutableStateOf<AcServer?>(null); private set
+    var serversLoading by mutableStateOf(false); private set
+    var serverHost by mutableStateOf(""); private set
+    var downMbps by mutableStateOf(0f); private set
+    var upMbps by mutableStateOf(0f); private set
+    var pingMs by mutableStateOf(-1); private set
+    var rxBytes by mutableStateOf(0L); private set
+    var txBytes by mutableStateOf(0L); private set
+    var limitMbps by mutableStateOf(0f); private set
+    @Volatile private var serverHostPort: Pair<String, Int>? = null
+    @Volatile private var freeSession = false
+    @Volatile private var freeBase = 0L
+    @Volatile private var freeSince = 0L
+    @Volatile private var monitorOn = false
     @Volatile private var outs: List<OutboundConfig> = emptyList()
     @Volatile private var idx = 0
     @Volatile private var okCount = 0
@@ -60,18 +86,29 @@ private fun dbg(line: String) { runCatching {
         }, "atlas-warm").also { it.isDaemon = true }.start()
     }
 
+    private fun prefs() = app.getSharedPreferences("atlas_ac", Context.MODE_PRIVATE)
+
     fun init(c: Context) {
         if (::app.isInitialized) return
         app = c.applicationContext
-        app.getSharedPreferences("atlas_ac", Context.MODE_PRIVATE).getString("state", null)?.let { runCatching { state = parse(JSONObject(it)) } }
+        val p = prefs()
+        p.getString("state", null)?.let { runCatching { state = parse(JSONObject(it)) } }
+        p.getString("servers", null)?.let { runCatching { servers = parseServers(JSONArray(it)) } }
+        val sel = p.getInt("sel", -1); selected = servers.firstOrNull { it.id == sel }
+        setLimit(p.getFloat("limit", 0f))
     }
 
     private fun parse(o: JSONObject): AcState {
         val t = o.optJSONArray("tariffs"); val list = ArrayList<AcTariff>()
         for (i in 0 until (t?.length() ?: 0)) { val x = t!!.getJSONObject(i); list.add(AcTariff(x.getInt("id"), x.getString("label"), x.getInt("price"), x.getInt("days"))) }
-        return AcState(o.optString("name"), o.optInt("balance"), o.optLong("expiresAt"), o.optBoolean("active"), o.optBoolean("hasConfig"), o.optBoolean("suspended"), list)
+        return AcState(o.optString("name"), o.optInt("balance"), o.optLong("expiresAt"), o.optBoolean("active"), o.optBoolean("hasConfig"), o.optBoolean("suspended"), list,
+            o.optLong("freeMs"), o.optInt("latest"), o.optString("updateUrl"), o.optString("updateNote"))
     }
-    private fun store(o: JSONObject) { state = parse(o); app.getSharedPreferences("atlas_ac", Context.MODE_PRIVATE).edit().putString("state", o.toString()).apply() }
+    private fun parseServers(a: JSONArray): List<AcServer> = (0 until a.length()).map {
+        val x = a.getJSONObject(it)
+        AcServer(x.getInt("id"), x.optString("name"), x.optString("country").uppercase(), x.optString("access", "paid"), x.optString("speed"))
+    }
+    private fun store(o: JSONObject) { state = parse(o); prefs().edit().putString("state", o.toString()).apply() }
     val activated: Boolean get() = state != null
 
     /** @return null si tout va bien, sinon le message d'erreur à afficher. */
@@ -92,6 +129,40 @@ private fun dbg(line: String) { runCatching {
 
     fun refresh(c: Context): Boolean { init(c); val r = Api.signed("POST", "/v1/ac/state", JSONObject()); if (r.ok) r.json?.let { store(it) }; return r.ok }
 
+    /** Liste des serveurs de ce client (sans leur configuration). À appeler hors du thread principal. */
+    fun loadServers(c: Context): Boolean {
+        init(c); main.post { serversLoading = true }
+        val r = Api.signed("POST", "/v1/ac/servers", JSONObject())
+        if (r.ok) {
+            val arr = r.json?.optJSONArray("servers")
+            if (arr != null) {
+                val list = parseServers(arr)
+                prefs().edit().putString("servers", arr.toString()).apply()
+                main.post { servers = list; selected = list.firstOrNull { it.id == selected?.id } }
+            }
+            r.json?.optJSONObject("state")?.let { store(it) }
+        }
+        main.post { serversLoading = false }
+        return r.ok
+    }
+
+    fun select(s: AcServer) { selected = s; prefs().edit().putInt("sel", s.id).apply() }
+
+    /** Limite de téléchargement choisie par l'utilisateur, en Mb/s (0 = illimité). */
+    fun setLimit(mbps: Float) { limitMbps = mbps; Throttle.bps = (mbps * 125_000f).toLong(); if (::app.isInitialized) prefs().edit().putFloat("limit", mbps).apply() }
+
+    fun appVersion(c: Context): Int = runCatching { PackageInfoCompat.getLongVersionCode(c.packageManager.getPackageInfo(c.packageName, 0)).toInt() }.getOrDefault(0)
+    fun updateAvailable(c: Context): Boolean = (state?.latest ?: 0) > appVersion(c)
+
+    /** Temps qu'il reste au client : abonnement payé, sinon temps gratuit gagné (qui ne baisse que pendant la connexion). */
+    fun remainingMs(): Long {
+        val s = state ?: return 0L
+        val paid = s.expiresAt - System.currentTimeMillis()
+        if (paid > 0L) return paid
+        val since = freeSince
+        return if (since > 0L) maxOf(0L, freeBase - (SystemClock.elapsedRealtime() - since)) else s.freeMs
+    }
+
     /** @return null si l'achat est fait, sinon le message à afficher. */
     fun buy(c: Context, tariff: AcTariff): String? {
         val r = Api.signed("POST", "/v1/ac/buy", JSONObject().put("tariff", tariff.id))
@@ -103,46 +174,144 @@ private fun dbg(line: String) { runCatching {
         }
     }
 
-    /** Démarre le VPN avec la configuration donnée par l'administration. À appeler hors du thread principal. */
-    fun connect(c: Context) {
+    // ---- essai gratuit par vidéos ----
+    fun rewardStart(): Pair<RewardTicket?, String?> {
+        val r = Api.signed("POST", "/v1/ac/reward/start", JSONObject()); val j = r.json
+        return when {
+            r.ok && j != null -> RewardTicket(j.optString("nonce"), j.optInt("videos", 3), j.optLong("grantMs", 1_800_000L)) to null
+            r.code == 429 -> null to "Vous avez atteint la limite de temps gratuit pour aujourd'hui. Revenez demain."
+            r.code == 403 -> null to "Ce compte est suspendu."
+            else -> null to "Impossible de joindre Atlas. Vérifiez votre connexion Internet."
+        }
+    }
+    fun rewardClaim(nonce: String): String? {
+        val r = Api.signed("POST", "/v1/ac/reward/claim", JSONObject().put("nonce", nonce))
+        if (r.ok) { r.json?.optJSONObject("state")?.let { store(it) }; return null }
+        return if (r.code == 425) "Les vidéos n'ont pas été regardées jusqu'au bout." else "Récompense impossible. Réessayez dans un instant."
+    }
+
+    private fun friendly(msg: String): String = when {
+        msg.contains("[cfg]") -> "Impossible de joindre Atlas. Vérifiez votre connexion Internet."
+        msg.contains("[trafic") -> "Ce serveur ne répond pas pour le moment. Choisissez un autre serveur."
+        msg.contains("[sorties]") -> "Ce serveur n'est pas disponible pour le moment. Choisissez un autre serveur."
+        msg.contains("Le VPN n'a pas pu démarrer") -> "Le VPN n'a pas pu démarrer. Réessayez."
+        msg.contains("oteur") -> "La connexion n'a pas pu démarrer. Réessayez dans un instant."
+        msg.startsWith("Connexion impossible. Réessayez") -> "Ce serveur met trop de temps à répondre. Choisissez un autre serveur."
+        else -> "Connexion impossible. Réessayez dans un instant."
+    }
+
+    /** Arrête tout et affiche au client un message clair ; le détail technique va seulement dans atlas_debug.txt. */
+    private fun fail(user: String, debug: String = user) {
+        dbg("onFailed appele : " + debug.filter { it.code >= 32 }.take(900))
+        runCatching { SingBoxCore.stop() }; runCatching { AtlasVpnService.instance?.shutdown() }; runCatching { app.stopService(Intent(app, AtlasVpnService::class.java)) }
+        stopFreeTimer()
+        dbg("onFailed termine, instance=" + (AtlasVpnService.instance != null))
+        main.post { status = Status.OFF; message = user }
+    }
+
+    /** Démarre le VPN sur le serveur choisi. À appeler hors du thread principal. */
+    fun connect(c: Context, server: AcServer? = selected) {
         init(c)
         if (status != Status.OFF) return
-        main.post { status = Status.CONNECTING; message = "" }
-        val r = Api.signed("POST", "/v1/ac/config", JSONObject())
+        TunnelStats.rx = 0L; TunnelStats.tx = 0L
+        main.post { status = Status.CONNECTING; message = ""; rxBytes = 0L; txBytes = 0L; downMbps = 0f; upMbps = 0f; pingMs = -1; serverHost = "" }
+        val body = JSONObject(); if (server != null) body.put("server", server.id)
+        val r = Api.signed("POST", "/v1/ac/config", body)
+        if (r.code == 402) {
+            val e = r.json?.optString("error").orEmpty()
+            fail(if (e == "free_empty") "Votre temps gratuit est épuisé. Regardez des vidéos pour en gagner, ou choisissez un tarif." else "Ce serveur est payant. Choisissez un tarif pour l'utiliser.", "[402] $e")
+            return
+        }
+        if (r.code == 404) { fail("Ce serveur n'est plus disponible. La liste a été actualisée : choisissez-en un autre.", "[404] serveur retiré"); loadServers(c); return }
         val arr = r.json?.optJSONArray("items")
-        if (!r.ok || arr == null) { onFailed("Connexion impossible [cfg] " + com.atlasglobe.app.vpn.SingBoxCore.lastError + " " + com.atlasglobe.app.vpn.SingBoxCore.logTail()); return }
+        if (!r.ok || arr == null || arr.length() == 0) { fail(friendly("[cfg]"), "Connexion impossible [cfg] " + SingBoxCore.lastError + " " + SingBoxCore.logTail()); return }
         if (status != Status.CONNECTING) return   // annulé par l'utilisateur pendant la connexion
+        val first = arr.getJSONObject(0); val host = first.optString("host"); val port = first.optInt("port")
+        serverHostPort = if (host.isNotEmpty() && port > 0) host to port else null
+        val shown = if (serverHostPort != null) "$host:$port" else ""
+        main.post { serverHost = shown }
+        freeSession = server != null && server.free && (state?.expiresAt ?: 0L) <= System.currentTimeMillis()
+        freeBase = r.json?.optLong("freeMs") ?: 0L; freeSince = 0L
         val sb = (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optJSONObject("sb") }
         useCore = false
         if (sb.isNotEmpty()) {
             // Moteur universel : sing-box lit exactement la configuration donnée par le panel (Reality, vision, uTLS, ws, gRPC…).
-            if (!SingBoxCore.start(c, sb)) { onFailed(SingBoxCore.lastError.ifEmpty { "Moteur indisponible. Contactez le support Atlas." }); return }
+            if (!SingBoxCore.start(c, sb)) { fail(friendly(SingBoxCore.lastError.ifEmpty { "Moteur indisponible" }), SingBoxCore.lastError.ifEmpty { "Moteur indisponible. Contactez le support Atlas." }); return }
             useCore = true; outs = emptyList(); idx = 0; okCount = 0; failCount = 0
         } else {
             outs = (0 until arr.length()).mapNotNull { OutboundConfig.from(arr.getJSONObject(it)) }
-            if (outs.isEmpty()) { onFailed("Connexion impossible [sorties] " + com.atlasglobe.app.vpn.SingBoxCore.lastError + " " + com.atlasglobe.app.vpn.SingBoxCore.logTail()); return }
+            if (outs.isEmpty()) { fail(friendly("[sorties]"), "Connexion impossible [sorties] " + SingBoxCore.lastError + " " + SingBoxCore.logTail()); return }
             idx = 0; okCount = 0; failCount = 0; startFiller()
         }
         c.startService(Intent(c, AtlasVpnService::class.java).putExtra("mode", "connect"))
-        main.postDelayed({ if (status == Status.CONNECTING) { disconnect(); onFailed("Connexion impossible. Réessayez dans un instant.") } }, 15_000)
-        state?.expiresAt?.let { exp -> val d = exp - System.currentTimeMillis()
+        main.postDelayed({ if (status == Status.CONNECTING) { disconnect(); fail(friendly("Connexion impossible. Réessayez"), "délai de 15 s dépassé") } }, 15_000)
+        if (!freeSession) state?.expiresAt?.let { exp -> val d = exp - System.currentTimeMillis()
             if (d > 0) main.postDelayed({ if (status != Status.OFF && (state?.expiresAt ?: 0) <= System.currentTimeMillis()) { disconnect()
                 NotificationHelper.connectivity(app, "Atlas Connect", "Votre abonnement est terminé. Choisissez un tarif pour vous reconnecter.") } }, d + 1000) }
     }
 
-    fun disconnect() { dbg("disconnect appele"); runCatching { AtlasVpnService.instance?.shutdown() }; runCatching { app.stopService(Intent(app, AtlasVpnService::class.java)) }; runCatching { SingBoxCore.stop() }; dbg("disconnect termine, instance=" + (AtlasVpnService.instance != null)); main.post { status = Status.OFF } }
+    fun disconnect() {
+        dbg("disconnect appele"); stopFreeTimer()
+        runCatching { AtlasVpnService.instance?.shutdown() }; runCatching { app.stopService(Intent(app, AtlasVpnService::class.java)) }; runCatching { SingBoxCore.stop() }
+        dbg("disconnect termine, instance=" + (AtlasVpnService.instance != null)); main.post { status = Status.OFF }
+    }
 
     // ---- appelés par le service VPN ----
-    fun onTunnelUp() { main.post { if (status == Status.CONNECTING) status = Status.ON } }
-    fun onFailed(msg: String) { dbg("onFailed appele : " + msg.filter { it.code >= 32 }.take(900)); runCatching { SingBoxCore.stop() }; runCatching { AtlasVpnService.instance?.shutdown() }; runCatching { app.stopService(Intent(app, AtlasVpnService::class.java)) }; dbg("onFailed termine, instance=" + (AtlasVpnService.instance != null)); main.post { status = Status.OFF; message = msg } }
-    fun onStopped() { runCatching { SingBoxCore.stop() }; main.post { status = Status.OFF } }
+    fun onTunnelUp() { main.post { if (status == Status.CONNECTING) { status = Status.ON; if (freeSession) freeSince = SystemClock.elapsedRealtime(); startMonitor() } } }
+    fun onFailed(msg: String) = fail(friendly(msg), msg)
+    fun onStopped() { runCatching { SingBoxCore.stop() }; stopFreeTimer(); main.post { status = Status.OFF } }
+
+    // ---- minuterie gratuite : le serveur décompte le temps réellement passé connecté ----
+    private fun stopFreeTimer() {
+        val was = freeSince > 0L; freeSince = 0L
+        if (was) Thread({ freeTick(true) }, "atlas-free-stop").also { it.isDaemon = true }.start()
+    }
+    private fun freeTick(stop: Boolean) {
+        if (freeSince == 0L && !stop) return
+        val r = Api.signed("POST", "/v1/ac/free/tick", JSONObject().put("stop", stop))
+        if (!r.ok) return
+        val j = r.json ?: return
+        val left = j.optLong("freeMs"); val expired = j.optBoolean("expired")
+        if (j.optBoolean("paid")) { freeSince = 0L; return }
+        if (stop) { freeBase = left } else { freeBase = left; freeSince = SystemClock.elapsedRealtime() }
+        main.post { state = state?.copy(freeMs = left) }
+        if (expired && !stop) fail("Votre temps gratuit est terminé. Regardez des vidéos pour en gagner, ou choisissez un tarif.", "temps gratuit épuisé")
+    }
+
+    // ---- compteurs affichés : débit réel, ping réel, trafic de la connexion ----
+    private fun startMonitor() {
+        if (monitorOn) return; monitorOn = true
+        Thread({
+            var lastRx = TunnelStats.rx; var lastTx = TunnelStats.tx; var lastT = SystemClock.elapsedRealtime(); var n = 0
+            while (status == Status.ON) {
+                try { Thread.sleep(1000) } catch (e: InterruptedException) { break }
+                val t = SystemClock.elapsedRealtime(); val rx = TunnelStats.rx; val tx = TunnelStats.tx
+                val secs = ((t - lastT).coerceAtLeast(1L)) / 1000f
+                val d = ((rx - lastRx) * 8f / 1_000_000f) / secs; val u = ((tx - lastTx) * 8f / 1_000_000f) / secs
+                lastRx = rx; lastTx = tx; lastT = t
+                main.post { rxBytes = rx; txBytes = tx; downMbps = d; upMbps = u }
+                if (n % 8 == 0) measurePing()
+                if (n % 30 == 29) freeTick(false)
+                n++
+            }
+            monitorOn = false
+            main.post { downMbps = 0f; upMbps = 0f; pingMs = -1 }
+        }, "atlas-monitor").also { it.isDaemon = true }.start()
+    }
+    private fun measurePing() {
+        val hp = serverHostPort ?: return
+        val t0 = SystemClock.elapsedRealtime()
+        val ok = runCatching { Socket().use { it.connect(InetSocketAddress(hp.first, hp.second), 2500) } }.isSuccess
+        val ms = if (ok) (SystemClock.elapsedRealtime() - t0).toInt() else -1
+        main.post { pingMs = ms }
+    }
 
     /** Chaque flux de l'application passe par le serveur de la configuration ; en cas d'échec on essaie le nœud suivant. */
     fun dial(host: String, port: Int, protect: (Socket) -> Unit): Socket? {
         if (useCore) {
             lastDial = System.currentTimeMillis()
             val s = SingBoxCore.dial(host, port)
-            if (s != null) { okCount++; failCount = 0 } else if (okCount == 0 && ++failCount == 8) { onFailed("Connexion impossible [trafic] " + com.atlasglobe.app.vpn.SingBoxCore.lastError + " " + com.atlasglobe.app.vpn.SingBoxCore.logTail()); disconnect() }
+            if (s != null) { okCount++; failCount = 0 } else if (okCount == 0 && ++failCount == 8) { onFailed("Connexion impossible [trafic] " + SingBoxCore.lastError + " " + SingBoxCore.logTail()); disconnect() }
             return s
         }
         val list = outs; if (list.isEmpty()) return null
@@ -153,7 +322,7 @@ private fun dbg(line: String) { runCatching {
             val s = Outbounds.dial(list[i], host, port, protect, if (k == 0) w else null)
             if (s != null) { idx = i; okCount++; failCount = 0; return s }
         }
-        if (okCount == 0 && ++failCount == 8) onFailed("Connexion impossible [trafic2] " + com.atlasglobe.app.vpn.SingBoxCore.lastError + " " + com.atlasglobe.app.vpn.SingBoxCore.logTail()).also { disconnect() }
+        if (okCount == 0 && ++failCount == 8) onFailed("Connexion impossible [trafic2] " + SingBoxCore.lastError + " " + SingBoxCore.logTail()).also { disconnect() }
         return null
     }
 }

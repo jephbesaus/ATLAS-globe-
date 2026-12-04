@@ -47,6 +47,7 @@ object NotificationHelper {
 
     /** Un canal Android ne change plus de son une fois créé : un canal par (catégorie, son). */
     fun createChannels(c: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
         val nm = c.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CH_SERVICE) == null) nm.createNotificationChannel(
             NotificationChannel(CH_SERVICE, "Atlas actif", NotificationManager.IMPORTANCE_MIN).apply { setSound(null, null); setShowBadge(false) })
