@@ -103,8 +103,10 @@ object AtlasConnectManager {
     private fun parse(o: JSONObject): AcState {
         val t = o.optJSONArray("tariffs"); val list = ArrayList<AcTariff>()
         for (i in 0 until (t?.length() ?: 0)) { val x = t!!.getJSONObject(i); list.add(AcTariff(x.getInt("id"), x.getString("label"), x.getInt("price"), x.getInt("days"))) }
-        return AcState(o.optString("name"), o.optInt("balance"), o.optLong("expiresAt"), o.optBoolean("active"), o.optBoolean("hasConfig"), o.optBoolean("suspended"), list,
-            o.optLong("freeMs"), o.optInt("latest"), o.optString("updateUrl"), o.optString("updateNote"), o.optLong("paidMs"), o.optBoolean("hideIp", true))
+        val exp = o.optLong("expiresAt"); val left = exp - System.currentTimeMillis()
+        val paidMs = maxOf(o.optLong("paidMs"), if (left > 0L) left else 0L)   // abonnement actif = temps payé, même si le serveur n'envoie que la date de fin
+        return AcState(o.optString("name"), o.optInt("balance"), exp, o.optBoolean("active"), o.optBoolean("hasConfig"), o.optBoolean("suspended"), list,
+            o.optLong("freeMs"), o.optInt("latest"), o.optString("updateUrl"), o.optString("updateNote"), paidMs, o.optBoolean("hideIp", true))
     }
     private fun parseServers(a: JSONArray): List<AcServer> = (0 until a.length()).map {
         val x = a.getJSONObject(it)
@@ -112,6 +114,9 @@ object AtlasConnectManager {
     }
     private fun store(o: JSONObject) { state = parse(o); prefs().edit().putString("state", o.toString()).apply() }
     val activated: Boolean get() = state != null
+    /** Vrai si le client a un abonnement actif (temps payé ou date de fin dans le futur). */
+    fun hasPaid(): Boolean { val s = state ?: return false; return s.paidMs > 0L || s.expiresAt > System.currentTimeMillis() }
+    fun cheapest(): AcTariff? = state?.tariffs?.minByOrNull { it.price }
 
     /** @return null si tout va bien, sinon le message d'erreur à afficher. */
     fun activate(c: Context, token: String): String? {
@@ -165,7 +170,7 @@ object AtlasConnectManager {
         init(c)
         if (text.isBlank()) return "Collez d'abord une configuration."
         val r = Api.signed("POST", "/v1/ac/parse", JSONObject().put("text", text.trim().take(200000)))
-        if (!r.ok) return when (r.code) { 429 -> "Trop d'essais. Réessayez dans un moment."; 403 -> "Ce compte est suspendu."; 400 -> "Contenu illisible."; else -> "Impossible de joindre Atlas. Vérifiez votre connexion Internet." }
+        if (!r.ok) return when (r.code) { 429 -> "Trop d'essais. Réessayez dans un moment."; 403 -> "Ce compte est suspendu."; 400 -> "Contenu illisible."; 404 -> "Le serveur Atlas ne gère pas encore « Ma configuration » (erreur 404)."; else -> "Impossible de joindre Atlas (erreur ${r.code}). Vérifiez votre connexion Internet." }
         val j = r.json ?: return "Réponse illisible."
         val items = j.optJSONArray("items")
         if (items == null || items.length() == 0) { val n = j.optJSONArray("notes"); val first = if (n != null && n.length() > 0) n.optString(0) else ""; return if (first.isNotBlank()) first else "Aucune configuration utilisable dans ce texte." }
@@ -211,7 +216,7 @@ object AtlasConnectManager {
     fun buy(c: Context, tariff: AcTariff): String? {
         val r = Api.signed("POST", "/v1/ac/buy", JSONObject().put("tariff", tariff.id))
         return when {
-            r.ok -> { r.json?.optJSONObject("state")?.let { store(it) }; null }
+            r.ok -> { val st = r.json?.optJSONObject("state"); if (st != null) store(st) else refresh(c); null }
             r.code == 402 -> "Solde insuffisant : il vous manque ${"%,d".format(r.json?.optInt("missing") ?: 0).replace(',', ' ')} FC. Rechargez votre solde auprès d'Atlas."
             r.code == 403 -> "Ce compte est suspendu"
             else -> "Achat impossible. Vérifiez votre connexion Internet."
@@ -293,7 +298,7 @@ object AtlasConnectManager {
                 else -> null
             }
             if (cfg == null || cfg.length() == 0) { fail(friendly("[cfg]"), "Connexion impossible [cfg] code=" + r.code); return }
-            if (r.ok && j != null) { pm = j.optLong("paidMs"); fm = j.optLong("freeMs") } else { pm = st0?.paidMs ?: 0L; fm = st0?.freeMs ?: 0L }
+            if (r.ok && j != null) { pm = if (j.has("paidMs")) j.optLong("paidMs") else (st0?.paidMs ?: 0L); fm = if (j.has("freeMs")) j.optLong("freeMs") else (st0?.freeMs ?: 0L) } else { pm = st0?.paidMs ?: 0L; fm = st0?.freeMs ?: 0L }
             sessionFree = server?.free == true && fm > 0L
             applyClock(pm, fm, true)                   // r.ok : le serveur a déjà démarré son décompte ; sans réseau, le prochain battement le démarrera
         }
@@ -356,7 +361,9 @@ object AtlasConnectManager {
         val r = Api.signed("POST", "/v1/ac/free/tick", JSONObject().put("stop", stop).put("free", sessionFree))
         if (!r.ok) { if (!stop && remainingMs() <= 0L) fail("Votre temps est terminé. Choisissez un tarif ou regardez des vidéos pour continuer.", "temps épuisé (hors ligne)"); return }
         val j = r.json ?: return
-        val paid = j.optLong("paidMs"); val free = j.optLong("freeMs"); val expired = j.optBoolean("expired")
+        val paid = if (j.has("paidMs")) j.optLong("paidMs") else (state?.paidMs ?: 0L)
+        val free = if (j.has("freeMs")) j.optLong("freeMs") else (state?.freeMs ?: 0L)
+        val expired = j.optBoolean("expired")
         applyClock(paid, free, !stop && !expired)
         if (expired && !stop) fail("Votre temps est terminé. Choisissez un tarif ou regardez des vidéos pour continuer.", "temps épuisé")
     }
