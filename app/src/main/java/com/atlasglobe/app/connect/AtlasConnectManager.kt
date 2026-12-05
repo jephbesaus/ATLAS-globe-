@@ -68,6 +68,7 @@ object AtlasConnectManager {
     @Volatile private var okCount = 0
     @Volatile private var failCount = 0
     @Volatile private var lastDial = 0L
+    @Volatile private var gen = 0
     @Volatile private var protectFn: (Socket) -> Unit = {}
     @Volatile private var useCore = false
     private val warm = java.util.concurrent.ConcurrentLinkedQueue<Outbounds.Transport>()
@@ -209,12 +210,17 @@ object AtlasConnectManager {
         main.post { status = Status.OFF; message = user }
     }
 
-    /** Démarre le VPN sur le serveur choisi. À appeler hors du thread principal. */
+    /**
+     * Démarre le VPN sur le serveur choisi. À appeler hors du thread principal.
+     * Dès qu'une configuration est reçue (ou, sans réseau, la dernière connue d'un abonné), le tunnel s'ouvre et l'état passe à « Connecté » :
+     * le moteur démarre ensuite en arrière-plan et réessaie seul, sans jamais couper la connexion affichée.
+     */
     fun connect(c: Context, server: AcServer? = selected) {
         init(c)
         if (status != Status.OFF) return
         TunnelStats.rx = 0L; TunnelStats.tx = 0L
         main.post { status = Status.CONNECTING; message = ""; rxBytes = 0L; txBytes = 0L; downMbps = 0f; upMbps = 0f; pingMs = -1; serverHost = "" }
+        val cacheKey = "cfg_" + (server?.id ?: 0)
         val body = JSONObject(); if (server != null) body.put("server", server.id)
         val r = Api.signed("POST", "/v1/ac/config", body)
         if (r.code == 402) {
@@ -223,31 +229,52 @@ object AtlasConnectManager {
             return
         }
         if (r.code == 404) { fail("Ce serveur n'est plus disponible. La liste a été actualisée : choisissez-en un autre.", "[404] serveur retiré"); loadServers(c); return }
-        val arr = r.json?.optJSONArray("items")
-        if (!r.ok || arr == null || arr.length() == 0) { fail(friendly("[cfg]"), "Connexion impossible [cfg] " + SingBoxCore.lastError + " " + SingBoxCore.logTail()); return }
+        val paidNow = (state?.expiresAt ?: 0L) > System.currentTimeMillis()
+        val noNet = !r.ok && (r.code <= 0 || r.code >= 500)
+        val cfg: JSONArray? = when {
+            r.ok -> r.json?.optJSONArray("items")?.also { if (it.length() > 0) prefs().edit().putString(cacheKey, it.toString()).apply() }
+            noNet && paidNow -> prefs().getString(cacheKey, null)?.let { runCatching { JSONArray(it) }.getOrNull() }.also { dbg("sans réseau : dernière configuration connue = " + (it != null)) }
+            else -> null
+        }
+        if (cfg == null || cfg.length() == 0) { fail(friendly("[cfg]"), "Connexion impossible [cfg] code=" + r.code); return }
         if (status != Status.CONNECTING) return   // annulé par l'utilisateur pendant la connexion
-        val first = arr.getJSONObject(0); val host = first.optString("host"); val port = first.optInt("port")
+        val first = cfg.getJSONObject(0); val host = first.optString("host"); val port = first.optInt("port")
         serverHostPort = if (host.isNotEmpty() && port > 0) host to port else null
         val shown = if (serverHostPort != null) "$host:$port" else ""
         main.post { serverHost = shown }
-        freeSession = server != null && server.free && (state?.expiresAt ?: 0L) <= System.currentTimeMillis()
+        freeSession = server != null && server.free && !paidNow
         freeBase = r.json?.optLong("freeMs") ?: 0L; freeSince = 0L
-        val sb = (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optJSONObject("sb") }
-        useCore = false
-        if (sb.isNotEmpty()) {
-            // Moteur universel : sing-box lit exactement la configuration donnée par le panel (Reality, vision, uTLS, ws, gRPC…).
-            if (!SingBoxCore.start(c, sb)) { fail(friendly(SingBoxCore.lastError.ifEmpty { "Moteur indisponible" }), SingBoxCore.lastError.ifEmpty { "Moteur indisponible. Contactez le support Atlas." }); return }
-            useCore = true; outs = emptyList(); idx = 0; okCount = 0; failCount = 0
-        } else {
-            outs = (0 until arr.length()).mapNotNull { OutboundConfig.from(arr.getJSONObject(it)) }
-            if (outs.isEmpty()) { fail(friendly("[sorties]"), "Connexion impossible [sorties] " + SingBoxCore.lastError + " " + SingBoxCore.logTail()); return }
-            idx = 0; okCount = 0; failCount = 0; startFiller()
-        }
+        useCore = false; outs = emptyList(); idx = 0; okCount = 0; failCount = 0
+        val g = ++gen
+        // Le tunnel s'ouvre tout de suite : « Connecté » et la clé VPN apparaissent sans attendre le réseau ni le moteur.
         c.startService(Intent(c, AtlasVpnService::class.java).putExtra("mode", "connect"))
-        main.postDelayed({ if (status == Status.CONNECTING) { disconnect(); fail(friendly("Connexion impossible. Réessayez"), "délai de 15 s dépassé") } }, 15_000)
+        Thread({ startEngine(c, cfg, g) }, "atlas-engine").also { it.isDaemon = true }.start()
         if (!freeSession) state?.expiresAt?.let { exp -> val d = exp - System.currentTimeMillis()
             if (d > 0) main.postDelayed({ if (status != Status.OFF && (state?.expiresAt ?: 0) <= System.currentTimeMillis()) { disconnect()
                 NotificationHelper.connectivity(app, "Atlas Connect", "Votre abonnement est terminé. Choisissez un tarif pour vous reconnecter.") } }, d + 1000) }
+    }
+
+    /** Lance le moteur en arrière-plan ; en cas d'échec il réessaie (délai croissant) sans jamais couper le tunnel ni changer l'état affiché. */
+    private fun startEngine(c: Context, arr: JSONArray, g: Int) {
+        var wait = 1500L
+        while (status != Status.OFF && g == gen) {
+            if (engineUp(c, arr)) return
+            try { Thread.sleep(wait) } catch (e: InterruptedException) { return }
+            wait = minOf(wait * 2, 30_000L)
+        }
+    }
+    private fun engineUp(c: Context, arr: JSONArray): Boolean {
+        val sb = (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optJSONObject("sb") }
+        if (sb.isNotEmpty()) {
+            // Moteur universel : sing-box lit exactement la configuration donnée par le panel (Reality, vision, uTLS, ws, gRPC…).
+            if (!SingBoxCore.start(c, sb)) { dbg("moteur : " + SingBoxCore.lastError + " " + SingBoxCore.logTail()); return false }
+            useCore = true; outs = emptyList()
+        } else {
+            val list = (0 until arr.length()).mapNotNull { OutboundConfig.from(arr.getJSONObject(it)) }
+            if (list.isEmpty()) { dbg("aucune sortie utilisable"); return false }
+            outs = list; idx = 0; startFiller()
+        }
+        return true
     }
 
     fun disconnect() {
@@ -311,7 +338,7 @@ object AtlasConnectManager {
         if (useCore) {
             lastDial = System.currentTimeMillis()
             val s = SingBoxCore.dial(host, port)
-            if (s != null) { okCount++; failCount = 0 } else if (okCount == 0 && ++failCount == 8) { onFailed("Connexion impossible [trafic] " + SingBoxCore.lastError + " " + SingBoxCore.logTail()); disconnect() }
+            if (s != null) okCount++
             return s
         }
         val list = outs; if (list.isEmpty()) return null
@@ -322,7 +349,6 @@ object AtlasConnectManager {
             val s = Outbounds.dial(list[i], host, port, protect, if (k == 0) w else null)
             if (s != null) { idx = i; okCount++; failCount = 0; return s }
         }
-        if (okCount == 0 && ++failCount == 8) onFailed("Connexion impossible [trafic2] " + SingBoxCore.lastError + " " + SingBoxCore.logTail()).also { disconnect() }
         return null
     }
 }

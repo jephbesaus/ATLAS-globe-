@@ -109,6 +109,7 @@ private fun HomeStage(onOpenChat: (String) -> Unit) {
     }
     fun power() {
         val s = m.state ?: return
+        if (m.selected == null && m.servers.isNotEmpty()) m.select(m.servers.firstOrNull { it.free || paid() } ?: m.servers.first())   // un seul clic suffit : un serveur est choisi d'office
         when {
             m.status == Status.ON || m.status == Status.CONNECTING -> scope.launch(Dispatchers.IO) { m.disconnect() }
             s.suspended -> toast("Ce compte est suspendu")

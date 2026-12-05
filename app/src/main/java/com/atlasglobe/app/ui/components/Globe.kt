@@ -58,7 +58,8 @@ fun GlobeCanvas(rotation: Float, size: Dp = 140.dp, modifier: Modifier = Modifie
 
 /** Globe de points, plus moderne : les points de devant brillent, ceux de derrière s'estompent. Tourne lentement. */
 @Composable
-fun DotGlobe(rotation: Float, size: Dp, color: Color, modifier: Modifier = Modifier) {
+/** marks : (latitude°, longitude°) des pays où Atlas a un serveur ; ils sont dessinés plus gros et plus brillants sur le globe. */
+fun DotGlobe(rotation: Float, size: Dp, color: Color, modifier: Modifier = Modifier, marks: List<Pair<Float, Float>> = emptyList()) {
     Canvas(modifier.size(size)) {
         val r = this.size.minDimension / 2f * 0.94f
         val cx = this.size.width / 2f
@@ -87,6 +88,20 @@ fun DotGlobe(rotation: Float, size: Dp, color: Color, modifier: Modifier = Modif
                 }
             }
             lat += 10
+        }
+        marks.forEach { (latDeg, lonDeg) ->
+            val la = latDeg * PI.toFloat() / 180f
+            val lo = rotation + lonDeg * PI.toFloat() / 180f
+            val x = cos(la) * sin(lo)
+            val y0 = sin(la)
+            val z0 = cos(la) * cos(lo)
+            val y = y0 * cos(tilt) - z0 * sin(tilt)
+            val z = y0 * sin(tilt) + z0 * cos(tilt)
+            if (z > 0f) {
+                val p = Offset(cx + x * r, cy - y * r)
+                drawCircle(color.copy(alpha = 0.22f), dot * 4.4f, p)
+                drawCircle(color, dot * 1.9f, p)
+            }
         }
     }
 }

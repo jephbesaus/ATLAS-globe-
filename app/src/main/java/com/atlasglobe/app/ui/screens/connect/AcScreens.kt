@@ -153,26 +153,65 @@ private fun LinkChip(label: String, icon: ImageVector, modifier: Modifier, onCli
 }
 
 @Composable
-internal fun CountryCard(iso: String, count: Int, selected: Boolean, modifier: Modifier, flagSize: Int = 64, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Atlas.Card)
-        .border(if (selected) 2.dp else 1.dp, if (selected) AcGreen else Atlas.Line, RoundedCornerShape(18.dp)).clickable { onClick() }.padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+internal fun CountryCard(iso: String, count: Int, selected: Boolean, modifier: Modifier, flagSize: Int = 28, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(modifier.clip(shape)
+        .background(Brush.verticalGradient(listOf(AcGreen.copy(alpha = if (selected) 0.24f else 0.10f), Color.White.copy(alpha = 0.04f))))
+        .border(if (selected) 1.5.dp else 1.dp, if (selected) AcGreen else Color.White.copy(alpha = 0.14f), shape).clickable { onClick() }.padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween) {
         Text(Countries.flag(iso), color = Color.White, fontSize = flagSize.sp)
-        Spacer(Modifier.height(6.dp))
-        Text(Countries.name(iso), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2)
-        Text("$count serveur" + (if (count > 1) "s" else ""), color = Atlas.Grey, fontSize = 11.sp)
+        Column {
+            Text(Countries.name(iso), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Text("$count serveur" + (if (count > 1) "s" else ""), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+        }
     }
 }
 
 // ============================================================ écran d'accueil : le bouton power
 @Composable
 private fun PowerButton(status: Status, onClick: () -> Unit) {
-    val on = status == Status.ON; val ring = if (on) AcGreen else Color.White
-    Box(Modifier.size(150.dp).clip(CircleShape).background(Color.Black).border(if (on) 6.dp else 3.dp, ring, CircleShape).clickable { onClick() }, contentAlignment = Alignment.Center) {
-        if (status == Status.CONNECTING) CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(56.dp))
-        else Icon(Icons.Filled.PowerSettingsNew, "Power", tint = ring, modifier = Modifier.size(72.dp))
+    val on = status == Status.ON
+    Box(Modifier.size(150.dp).clip(CircleShape).background(if (on) AcGreen else Color.Black)
+        .then(if (on) Modifier else Modifier.border(3.dp, Color.White, CircleShape)).clickable { onClick() }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(128.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+            if (status == Status.CONNECTING) CircularProgressIndicator(color = AcGreen, strokeWidth = 3.dp, modifier = Modifier.size(56.dp))
+            else Icon(Icons.Filled.PowerSettingsNew, "Power", tint = if (on) AcGreen else Color.White, modifier = Modifier.size(72.dp))
+        }
     }
 }
+
+/** Barre de consommation : trafic de la session sur un palier qui s'agrandit (100 Mo, 500 Mo, 1 Go, 5 Go…). */
+@Composable
+private fun TrafficCard(used: Long, on: Boolean) {
+    val steps = longArrayOf(100L shl 20, 500L shl 20, 1L shl 30, 5L shl 30, 20L shl 30, 100L shl 30)
+    val cap = steps.firstOrNull { used < it } ?: steps.last()
+    val p = (used.toFloat() / cap.toFloat()).coerceIn(0f, 1f)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.06f))
+        .border(1.dp, if (on) AcGreen.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp)).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Trafic", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text(fmtBytes(used) + " / " + fmtBytes(cap), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.12f))) {
+            Box(Modifier.fillMaxWidth(p).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(AcGreen))
+        }
+    }
+}
+
+// Position (latitude°, longitude°) d'un pays sur le globe ; un pays absent de la liste n'est simplement pas repéré.
+private val GEO: Map<String, Pair<Float, Float>> = mapOf(
+    "CD" to (-4.3f to 15.3f), "CG" to (-4.3f to 15.3f), "BQ" to (12.2f to -68.3f), "NL" to (52.4f to 4.9f), "DE" to (52.5f to 13.4f), "FR" to (48.9f to 2.4f),
+    "GB" to (51.5f to -0.1f), "US" to (38.9f to -77.0f), "CA" to (45.4f to -75.7f), "BR" to (-15.8f to -47.9f), "AR" to (-34.6f to -58.4f), "MX" to (19.4f to -99.1f),
+    "ZA" to (-25.7f to 28.2f), "NG" to (9.1f to 7.5f), "KE" to (-1.3f to 36.8f), "EG" to (30.0f to 31.2f), "MA" to (34.0f to -6.8f), "SN" to (14.7f to -17.4f),
+    "CI" to (5.3f to -4.0f), "CM" to (3.9f to 11.5f), "AO" to (-8.8f to 13.2f), "RW" to (-1.9f to 30.1f), "UG" to (0.3f to 32.6f), "TZ" to (-6.8f to 39.3f),
+    "ET" to (9.0f to 38.7f), "TR" to (39.9f to 32.9f), "AE" to (25.2f to 55.3f), "SA" to (24.7f to 46.7f), "IN" to (28.6f to 77.2f), "SG" to (1.35f to 103.8f),
+    "JP" to (35.7f to 139.7f), "KR" to (37.6f to 127.0f), "HK" to (22.3f to 114.2f), "CN" to (39.9f to 116.4f), "AU" to (-33.9f to 151.2f), "ES" to (40.4f to -3.7f),
+    "IT" to (41.9f to 12.5f), "PT" to (38.7f to -9.1f), "BE" to (50.8f to 4.4f), "CH" to (46.9f to 7.4f), "SE" to (59.3f to 18.1f), "PL" to (52.2f to 21.0f),
+    "RU" to (55.8f to 37.6f), "UA" to (50.5f to 30.5f), "RO" to (44.4f to 26.1f), "FI" to (60.2f to 24.9f), "IE" to (53.3f to -6.3f), "LU" to (49.6f to 6.1f),
+    "AT" to (48.2f to 16.4f), "CZ" to (50.1f to 14.4f), "ID" to (-6.2f to 106.8f), "TH" to (13.8f to 100.5f), "VN" to (21.0f to 105.8f), "MY" to (3.1f to 101.7f),
+    "PH" to (14.6f to 121.0f), "PK" to (33.7f to 73.0f), "IL" to (31.8f to 35.2f), "CL" to (-33.4f to -70.7f), "CO" to (4.7f to -74.1f), "PE" to (-12.0f to -77.0f)
+)
 
 @Composable
 private fun MenuLogo(onClick: () -> Unit) {
@@ -186,7 +225,7 @@ private fun MenuLogo(onClick: () -> Unit) {
 
 @Composable
 private fun Stat(label: String, value: String, on: Boolean, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Atlas.Card).border(1.dp, if (on) AcGreen.copy(alpha = 0.45f) else Atlas.Line, RoundedCornerShape(12.dp)).padding(12.dp)) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.06f)).border(1.dp, if (on) AcGreen.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(12.dp)) {
         Text(value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(label, color = Atlas.Grey, fontSize = 11.sp)
     }
@@ -202,6 +241,7 @@ internal fun ConnectHome(tick: Long, onPower: () -> Unit, onOpen: (String) -> Un
     val update = m.updateAvailable(ctx)
     val codes = remember(m.servers) { Countries.sorted(m.servers.map { it.country }, Countries.detect(ctx)) }
     val sel = m.selected
+    val marks = remember(m.servers) { m.servers.map { it.country }.distinct().mapNotNull { GEO[it] } }
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(if (on) Color(0xFF04210E) else Color.Black, Color.Black))).statusBarsPadding()
         .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         // ---- en-tête : nom, actualiser, menu ----
@@ -228,27 +268,21 @@ internal fun ConnectHome(tick: Long, onPower: () -> Unit, onOpen: (String) -> Un
             Text("Télécharger", color = AcGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         // ---- suivi de consommation ----
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Atlas.Card).border(1.dp, if (on) AcGreen.copy(alpha = 0.5f) else Atlas.Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Trafic", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Text(fmtBytes(m.rxBytes + m.txBytes), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(8.dp))
-            Row { Text("↓ " + fmtBytes(m.rxBytes), color = Atlas.Grey, fontSize = 12.sp, modifier = Modifier.weight(1f)); Text("↑ " + fmtBytes(m.txBytes), color = Atlas.Grey, fontSize = 12.sp) }
-        }
+        TrafficCard(m.rxBytes + m.txBytes, on)
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Stat("Download", fmtMbps(m.downMbps), on, Modifier.weight(1f))
             Stat("Upload", fmtMbps(m.upMbps), on, Modifier.weight(1f))
             Stat("Ping", if (m.pingMs >= 0) "${m.pingMs} ms" else "— ms", on, Modifier.weight(1f))
         }
-        // ---- chrono (temps payé ou gagné) et serveur ----
-        Spacer(Modifier.height(16.dp))
-        Text(fmtTime(rem), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Light)
-        Text(if (rem > 0L) "Temps restant" else "Aucun temps disponible", color = Atlas.Grey, fontSize = 12.sp)
-        Text(if (on && m.serverHost.isNotEmpty()) m.serverHost else "—", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
-        // ---- globe + bouton power ----
-        Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
-            DotGlobe(rot, 300.dp, if (on) AcGreen else Color.White)
+        // ---- globe très grand derrière le bouton power ; le chrono se lit par-dessus ----
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height(440.dp), contentAlignment = Alignment.Center) {
+            DotGlobe(rot, 420.dp, if (on) AcGreen else Color.White, Modifier.requiredSize(420.dp), marks)
+            Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(fmtTime(rem), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Light)
+                Text(if (rem > 0L) "Temps restant" else "Aucun temps disponible", color = Atlas.Grey, fontSize = 12.sp)
+                Text(if (on && m.serverHost.isNotEmpty()) m.serverHost else "—", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+            }
             Box(Modifier.size(230.dp).drawBehind {
                 if (on) drawCircle(brush = Brush.radialGradient(listOf(AcGreen.copy(alpha = 0.40f), Color.Transparent)), radius = size.minDimension / 2f)
             }, contentAlignment = Alignment.Center) { PowerButton(status, onPower) }
@@ -263,7 +297,7 @@ internal fun ConnectHome(tick: Long, onPower: () -> Unit, onOpen: (String) -> Un
         }
         if (codes.isEmpty()) Text(if (m.serversLoading) "Chargement des serveurs…" else "Aucun serveur disponible pour le moment. Touchez ↻ pour actualiser.", color = Atlas.Grey, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
         else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            items(codes, key = { it }) { iso -> CountryCard(iso, m.servers.count { it.country == iso }, sel?.country == iso, Modifier.width(150.dp).height(170.dp)) { onCountry(iso) } }
+            items(codes, key = { it }) { iso -> CountryCard(iso, m.servers.count { it.country == iso }, sel?.country == iso, Modifier.width(160.dp).height(112.dp)) { onCountry(iso) } }
         }
         // ---- liens Atlas ----
         Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -284,7 +318,7 @@ internal fun CountriesPage(onBack: () -> Unit, onPick: (String) -> Unit) {
         Column(Modifier.padding(horizontal = 16.dp)) { LineField(q, { q = it }, "Rechercher un pays", error = false) }
         if (all.isEmpty()) Text("Aucun serveur disponible pour le moment. Revenez à l'accueil et touchez ↻ pour actualiser.", color = Atlas.Grey, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp))
         LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
-            items(shown, key = { it }) { iso -> CountryCard(iso, m.servers.count { it.country == iso }, m.selected?.country == iso, Modifier.fillMaxWidth().height(190.dp), flagSize = 80) { onPick(iso) } }
+            items(shown, key = { it }) { iso -> CountryCard(iso, m.servers.count { it.country == iso }, m.selected?.country == iso, Modifier.fillMaxWidth().height(120.dp), flagSize = 32) { onPick(iso) } }
         }
     }
 }
