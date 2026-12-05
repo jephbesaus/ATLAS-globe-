@@ -101,7 +101,7 @@ private fun HomeStage(onOpenChat: (String) -> Unit) {
     BackHandler(enabled = page != "home") { page = if (page == "country") "countries" else if (page == "trial" || page == "net") "profile" else "home" }
 
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
-    fun paid() = (m.state?.expiresAt ?: 0L) > System.currentTimeMillis()
+    fun paid() = (m.state?.paidMs ?: 0L) > 0L
 
     fun pickServer(s: AcServer) {
         m.select(s)
@@ -113,6 +113,10 @@ private fun HomeStage(onOpenChat: (String) -> Unit) {
         when {
             m.status == Status.ON || m.status == Status.CONNECTING -> scope.launch(Dispatchers.IO) { m.disconnect() }
             s.suspended -> toast("Ce compte est suspendu")
+            m.selected?.id == AtlasConnectManager.CUSTOM_ID -> {
+                if (s.paidMs + s.freeMs <= 0L) { toast("Plus de temps : choisissez un tarif ou regardez des vidéos"); page = "tariffs" }
+                else { val i = VpnService.prepare(ctx); if (i != null) vpn.launch(i) else scope.launch(Dispatchers.IO) { m.connect(ctx) } }
+            }
             m.servers.isEmpty() && !s.hasConfig -> toast("Aucun serveur disponible pour le moment. Touchez \u21BB pour actualiser.")
             m.servers.isNotEmpty() && m.selected == null -> { toast("Choisissez d'abord un pays et un serveur"); page = "countries" }
             m.selected?.free == false && !paid() -> { toast("Ce serveur est payant : choisissez un tarif"); page = "tariffs" }
@@ -126,7 +130,8 @@ private fun HomeStage(onOpenChat: (String) -> Unit) {
         "countries" -> CountriesPage({ page = "home" }) { iso = it; page = "country" }
         "country" -> CountryServersPage(iso, { page = "countries" }) { pickServer(it) }
         "speed" -> SpeedPage { page = "home" }
-        "profile" -> ProfilePage({ page = "home" }, { page = "trial" }, { page = "tariffs" }, { page = "net" })
+        "profile" -> ProfilePage({ page = "home" }, { page = "trial" }, { page = "tariffs" }, { page = "net" }, { page = "custom" })
+        "custom" -> CustomPage({ page = "home" }) { page = "home" }
         "trial" -> TrialPage { page = "profile" }
         "net" -> NetPage { page = "profile" }
         "tariffs" -> { val st = m.state; if (st != null) TariffStage(st.tariffs, st.balance, onOpenChat) { page = "home" } }

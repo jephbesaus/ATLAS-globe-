@@ -21,6 +21,8 @@ object AdsConfig {
 /** Vidéo avec récompense, affichée seulement quand le client la demande (écran « Essai gratuit »). */
 object RewardAds {
     private var started = false
+    /** Dernière raison d'échec (code AdMob) : affichée au client pour comprendre pourquoi aucune vidéo n'arrive. */
+    @Volatile var lastError = ""
     fun init(ctx: Context) {
         if (started) return
         started = true
@@ -31,12 +33,12 @@ object RewardAds {
     fun show(act: Activity, cb: (Boolean) -> Unit) {
         init(act)
         RewardedAd.load(act, AdsConfig.REWARDED_UNIT, AdRequest.Builder().build(), object : RewardedAdLoadCallback() {
-            override fun onAdFailedToLoad(error: LoadAdError) { cb(false) }
+            override fun onAdFailedToLoad(error: LoadAdError) { lastError = "code " + error.code + " : " + error.message; cb(false) }
             override fun onAdLoaded(ad: RewardedAd) {
                 var earned = false
                 ad.fullScreenContentCallback = object : FullScreenContentCallback() {
                     override fun onAdDismissedFullScreenContent() { cb(earned) }
-                    override fun onAdFailedToShowFullScreenContent(error: AdError) { cb(false) }
+                    override fun onAdFailedToShowFullScreenContent(error: AdError) { lastError = "affichage : " + error.message; cb(false) }
                 }
                 ad.show(act) { earned = true }
             }

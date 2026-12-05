@@ -39,6 +39,7 @@ private fun dbgSvc(line: String) { runCatching {
         val fd = b.establish() ?: run { if (mode == "connect") AtlasConnectManager.onFailed("Le VPN n'a pas pu démarrer") else ConnectionManager.onTunnelFailed(); stopSelf(); return }
         tun = fd; instance = this
         val p = TunProxy(FileInputStream(fd.fileDescriptor), FileOutputStream(fd.fileDescriptor)) { h, port -> openTunnel(h, port) }
+        p.fakeDns = (mode == "connect")          // DNS instantané : le serveur de la configuration résout lui-même les noms
         proxy = p
         Thread({ p.run() }, "atlas-tun").also { it.isDaemon = true }.start()
         if (mode == "connect") AtlasConnectManager.onTunnelUp() else ConnectionManager.onTunnelUp()
@@ -46,7 +47,10 @@ private fun dbgSvc(line: String) { runCatching {
 
     /** Connexion authentifiée au revendeur, liée au Wi-Fi local (et non au VPN). Réponse : 0 = accepté. */
     private fun openTunnel(host: String, port: Int): Socket? {
-        if (mode == "connect") return AtlasConnectManager.dial(host, port) { protect(it) }
+        if (mode == "connect") {
+            if (isLan(host)) return direct(host, port)                                  // réseau local (10.x, 172.16.x, 192.168.x) : hors du tunnel
+            return AtlasConnectManager.dial(host, port) { protect(it) }
+        }
         val s = Socket()
         return try {
             protect(s); ConnectionManager.network?.bindSocket(s); s.tcpNoDelay = true; s.receiveBufferSize = 262144; s.sendBufferSize = 262144
@@ -59,6 +63,16 @@ private fun dbgSvc(line: String) { runCatching {
                 else -> { s.close(); ConnectionManager.onTunnelRefused(st); null }
             }
         } catch (e: Exception) { runCatching { s.close() }; null }
+    }
+
+    private fun isLan(h: String): Boolean {
+        val p = h.split("."); if (p.size != 4) return false
+        val a = p[0].toIntOrNull() ?: return false; val b = p[1].toIntOrNull() ?: return false
+        return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || (a == 169 && b == 254)
+    }
+    private fun direct(host: String, port: Int): Socket? {
+        val s = Socket()
+        return try { protect(s); s.tcpNoDelay = true; s.connect(InetSocketAddress(host, port), 4000); s } catch (e: Exception) { runCatching { s.close() }; null }
     }
 
     private fun stopTunnel() {

@@ -49,6 +49,12 @@ class TunProxy(
     private val dnsPool = Executors.newFixedThreadPool(4)
     private val dnsCache = ConcurrentHashMap<String, Pair<ByteArray, Long>>()
     private var ipId = 0
+    /** Vrai pour Atlas Connect : les réponses DNS sont immédiates (adresse fictive 198.18.x.x) et le serveur de la configuration résout le nom lui-même. */
+    @Volatile var fakeDns = false
+    private val fakeByIp = ConcurrentHashMap<Long, String>()
+    private val fakeByName = ConcurrentHashMap<String, Long>()
+    private val fakeLock = Object()
+    private var fakeNext = 0L
 
     private class Conn(val key: Long, val src: ByteArray, val dst: ByteArray, val sp: Int, val dp: Int) {
         val lock = Object()
@@ -171,7 +177,7 @@ class TunProxy(
     }
 
     private fun openRemote(c: Conn) {
-        val host = c.dst.joinToString(".") { (it.toInt() and 0xff).toString() }
+        val host = (if (fakeDns) fakeByIp[u32(c.dst, 0)] else null) ?: c.dst.joinToString(".") { (it.toInt() and 0xff).toString() }
         val s = try { openTunnel(host, c.dp) } catch (e: Exception) { null }
         if (s == null) { synchronized(c.lock) { send(c, c.sndNxt, 0x14) }; conns.remove(c.key); c.closed = true; return }
         c.remote = s
@@ -236,7 +242,7 @@ class TunProxy(
         val key = String(q, 2, q.size - 2, Charsets.ISO_8859_1)
         val now = System.currentTimeMillis()
         val cached = dnsCache[key]?.takeIf { now - it.second < 120_000 }?.first
-        val resp = cached?.copyOf() ?: run {
+        val resp = (if (fakeDns) fakeAnswer(q) else null) ?: cached?.copyOf() ?: run {
             val s = openTunnel("8.8.8.8", 53) ?: return
             s.use {
                 val o = it.getOutputStream(); o.write(byteArrayOf((q.size shr 8).toByte(), q.size.toByte())); o.write(q); o.flush()
@@ -252,6 +258,44 @@ class TunProxy(
         System.arraycopy(resp, 0, p, 28, resp.size)
         val c = csum(p, 20, 8 + resp.size, pseudo(dst, src, 17, 8 + resp.size)); p16(p, 26, if (c == 0) 0xffff else c)
         write(p)
+    }
+
+    private fun fakeFor(name: String): Long {
+        fakeByName[name]?.let { return it }
+        val n = synchronized(fakeLock) { fakeNext = (fakeNext + 1) % 130000L; fakeNext }
+        val ip = 0xC6120000L + 1 + n                                           // 198.18.0.1 et suivants
+        fakeByIp[ip]?.let { old -> fakeByName.remove(old) }
+        fakeByIp[ip] = name; fakeByName[name] = ip
+        return ip
+    }
+
+    /** Réponse DNS locale : une adresse fictive pour chaque nom demandé (type A) ; les autres types (AAAA, HTTPS…) reçoivent une réponse vide. */
+    private fun fakeAnswer(q: ByteArray): ByteArray? {
+        var i = 12; val sb = StringBuilder()
+        while (i < q.size) {
+            val l = q[i].toInt() and 0xff
+            if (l == 0) { i++; break }
+            if ((l and 0xC0) != 0 || i + 1 + l > q.size) return null
+            if (sb.isNotEmpty()) sb.append('.')
+            sb.append(String(q, i + 1, l, Charsets.ISO_8859_1)); i += 1 + l
+        }
+        if (i + 4 > q.size) return null
+        val qtype = u16(q, i); val qEnd = i + 4
+        val name = sb.toString().lowercase()
+        val answer = qtype == 1 && name.isNotEmpty()
+        val r = ByteArray(qEnd + (if (answer) 16 else 0))
+        System.arraycopy(q, 0, r, 0, qEnd)
+        r[2] = 0x81.toByte(); r[3] = 0x80.toByte()                              // réponse, récursion disponible, aucune erreur
+        p16(r, 4, 1); p16(r, 6, if (answer) 1 else 0); p16(r, 8, 0); p16(r, 10, 0)
+        if (answer) {
+            val ip = fakeFor(name); var o = qEnd
+            r[o++] = 0xC0.toByte(); r[o++] = 0x0C                               // nom : pointeur vers la question
+            p16(r, o, 1); o += 2; p16(r, o, 1); o += 2                          // type A, classe IN
+            p32(r, o, 30L); o += 4                                              // durée de vie : 30 s
+            p16(r, o, 4); o += 2
+            r[o++] = (ip shr 24).toByte(); r[o++] = (ip shr 16).toByte(); r[o++] = (ip shr 8).toByte(); r[o] = ip.toByte()
+        }
+        return r
     }
 
     private fun readFully(i: java.io.InputStream, b: ByteArray) { var o = 0; while (o < b.size) { val n = i.read(b, o, b.size - o); if (n < 0) throw java.io.EOFException(); o += n } }
