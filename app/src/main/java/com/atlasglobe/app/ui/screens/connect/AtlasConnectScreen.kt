@@ -101,20 +101,11 @@ private fun HomeStage(onOpenChat: (String) -> Unit) {
     BackHandler(enabled = page != "home") { page = if (page == "country") "countries" else if (page == "trial" || page == "net") "profile" else "home" }
 
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
-    fun paid() = m.hasPaid()
-    var autoConnect by remember { mutableStateOf(false) }
-    fun connectNow() { val i = VpnService.prepare(ctx); if (i != null) vpn.launch(i) else scope.launch(Dispatchers.IO) { m.connect(ctx) } }
-    /** Serveur payant sans abonnement : si le solde du portefeuille suffit, on va payer directement ; sinon on indique ce qui manque. */
-    fun needPay() {
-        val t = m.cheapest(); val bal = m.state?.balance ?: 0
-        if (t != null && bal >= t.price) toast("Choisissez votre tarif : il sera payé avec votre solde (${fc(bal)}).")
-        else toast("Solde insuffisant" + (if (t != null) " : il vous manque ${fc(t.price - bal)}." else "."))
-        autoConnect = true; page = "tariffs"
-    }
+    fun paid() = (m.state?.expiresAt ?: 0L) > System.currentTimeMillis()
 
     fun pickServer(s: AcServer) {
         m.select(s)
-        if (!s.free && !paid()) needPay() else page = "home"
+        if (!s.free && !paid()) { toast("Serveur payant : choisissez un tarif pour l'utiliser"); page = "tariffs" } else page = "home"
     }
     fun power() {
         val s = m.state ?: return
@@ -122,13 +113,9 @@ private fun HomeStage(onOpenChat: (String) -> Unit) {
         when {
             m.status == Status.ON || m.status == Status.CONNECTING -> scope.launch(Dispatchers.IO) { m.disconnect() }
             s.suspended -> toast("Ce compte est suspendu")
-            m.selected?.id == AtlasConnectManager.CUSTOM_ID -> {
-                if (s.paidMs + s.freeMs <= 0L) { toast("Plus de temps : choisissez un tarif ou regardez des vidéos"); page = "tariffs" }
-                else { val i = VpnService.prepare(ctx); if (i != null) vpn.launch(i) else scope.launch(Dispatchers.IO) { m.connect(ctx) } }
-            }
             m.servers.isEmpty() && !s.hasConfig -> toast("Aucun serveur disponible pour le moment. Touchez \u21BB pour actualiser.")
             m.servers.isNotEmpty() && m.selected == null -> { toast("Choisissez d'abord un pays et un serveur"); page = "countries" }
-            m.selected?.free == false && !paid() -> needPay()
+            m.selected?.free == false && !paid() -> { toast("Ce serveur est payant : choisissez un tarif"); page = "tariffs" }
             m.selected?.free == true && !paid() && s.freeMs <= 0L -> { toast("Plus de temps gratuit : regardez des vidéos pour en gagner"); page = "trial" }
             m.servers.isEmpty() && !paid() -> { toast("Aucun abonnement actif : choisissez un tarif"); page = "tariffs" }
             else -> { val i = VpnService.prepare(ctx); if (i != null) vpn.launch(i) else scope.launch(Dispatchers.IO) { m.connect(ctx) } }
@@ -139,11 +126,10 @@ private fun HomeStage(onOpenChat: (String) -> Unit) {
         "countries" -> CountriesPage({ page = "home" }) { iso = it; page = "country" }
         "country" -> CountryServersPage(iso, { page = "countries" }) { pickServer(it) }
         "speed" -> SpeedPage { page = "home" }
-        "profile" -> ProfilePage({ page = "home" }, { page = "trial" }, { page = "tariffs" }, { page = "net" }, { page = "custom" })
-        "custom" -> CustomPage({ page = "home" }) { page = "home" }
+        "profile" -> ProfilePage({ page = "home" }, { page = "trial" }, { page = "tariffs" }, { page = "net" })
         "trial" -> TrialPage { page = "profile" }
         "net" -> NetPage { page = "profile" }
-        "tariffs" -> { val st = m.state; if (st != null) TariffStage(st.tariffs, st.balance, onOpenChat, { page = "home"; if (autoConnect) { autoConnect = false; connectNow() } }) { autoConnect = false; page = "home" } }
+        "tariffs" -> { val st = m.state; if (st != null) TariffStage(st.tariffs, st.balance, onOpenChat) { page = "home" } }
         else -> ConnectHome(tick, { power() }, { page = it }, { iso = it; page = "country" },
             { scope.launch(Dispatchers.IO) { val a = m.refresh(ctx); m.loadServers(ctx); withContext(Dispatchers.Main) { toast(if (a) "Actualisé" else "Impossible de joindre Atlas. Vérifiez votre connexion Internet.") } } },
             { val u = m.state?.updateUrl.orEmpty(); if (u.isNotEmpty()) openUrl(ctx, u) else toast("Mise à jour disponible : demandez le lien à Atlas.") })
@@ -152,22 +138,19 @@ private fun HomeStage(onOpenChat: (String) -> Unit) {
 
 // ---------------- 3. Tarifs ----------------
 @Composable
-private fun TariffStage(list: List<AcTariff>, balance: Int, onOpenChat: (String) -> Unit, onPaid: () -> Unit, back: () -> Unit) {
+private fun TariffStage(list: List<AcTariff>, balance: Int, onOpenChat: (String) -> Unit, back: () -> Unit) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     BackHandler { back() }
     var confirm by remember { mutableStateOf<AcTariff?>(null) }; var msg by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
-    val bal = AtlasConnectManager.state?.balance ?: balance
-    val exp = AtlasConnectManager.state?.expiresAt ?: 0L
     Column(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding()) {
         Text("Tarif", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(20.dp))
-        Text("Votre solde : ${fc(bal)}", color = Atlas.Grey, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp))
-        if (exp > System.currentTimeMillis()) Text("Abonnement actif jusqu'au " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(exp)), color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Text("Votre solde : ${fc(AtlasConnectManager.state?.balance ?: balance)}", color = Atlas.Grey, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp))
         if (msg.isNotEmpty()) Text(msg, color = if (msg.startsWith("Abonnement")) Color.White else Atlas.Alert, fontSize = 14.sp, modifier = Modifier.padding(20.dp))
         if (list.isEmpty()) Text("Aucun tarif disponible pour le moment.", color = Atlas.Grey, modifier = Modifier.padding(20.dp))
         LazyColumn { items(list, key = { it.id }) { t ->
-            Row(Modifier.fillMaxWidth().clickable { if (bal < t.price) msg = "Solde insuffisant : il vous manque ${fc(t.price - bal)}. Rechargez votre solde." else { msg = ""; confirm = t } }.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { confirm = t }.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text(t.label, color = Color.White, fontSize = 17.sp); Text("${t.days} jour(s) de connexion", color = Atlas.Grey, fontSize = 12.sp) }
-                Text(fc(t.price), color = if (bal >= t.price) Color.White else Atlas.Grey, fontWeight = FontWeight.SemiBold) }
+                Text(fc(t.price), color = Color.White, fontWeight = FontWeight.SemiBold) }
             HorizontalDivider(color = Atlas.Line) } }
         Spacer(Modifier.weight(1f))
         Column(Modifier.padding(20.dp).navigationBarsPadding()) { WhiteButton("Recharger mon solde", true) { AtlasConfig.install(ctx); onOpenChat(AtlasConfig.ASSISTANT_ID) } }
@@ -176,6 +159,6 @@ private fun TariffStage(list: List<AcTariff>, balance: Int, onOpenChat: (String)
         text = { Text("${t.label} sera payé avec votre solde (${fc(AtlasConnectManager.state?.balance ?: balance)}).", color = Atlas.Grey) },
         confirmButton = { TextButton({ if (!busy) { busy = true; confirm = null
             scope.launch { val e = withContext(Dispatchers.IO) { AtlasConnectManager.buy(ctx, t) }; busy = false
-                msg = e ?: "Abonnement activé : ${t.label}."; if (e == null) onPaid() } } }) { Text("Payer", color = Color.White) } },
+                msg = e ?: "Abonnement activé : ${t.label}."; if (e == null) back() } } }) { Text("Payer", color = Color.White) } },
         dismissButton = { TextButton({ confirm = null }) { Text("Annuler", color = Atlas.Grey) } }) }
 }
