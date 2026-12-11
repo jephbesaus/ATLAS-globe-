@@ -176,7 +176,7 @@ object ServerSync {
 
     private fun pullFollows() {
         val r = Api.signed("GET", "/v1/follows", null); val a = r.json?.optJSONArray("ids") ?: return
-        FeedRepo.setFollowing((0 until a.length()).map { a.getString(it) }.toSet())
+        FeedRepo.syncFollowing((0 until a.length()).map { a.getString(it) }.toSet())
     }
 
     /** Actualise tout de suite le fil et les stories (ouverture d'une notification). */

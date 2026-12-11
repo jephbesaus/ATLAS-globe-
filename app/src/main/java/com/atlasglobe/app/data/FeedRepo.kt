@@ -134,7 +134,7 @@ object FeedRepo {
         pendingFollows.put(authorId, on); save()
     }
     /** Liste des abonnements connue du serveur (après une connexion ou une synchronisation). */
-    fun setFollowing(ids: Set<String>) {
+    fun syncFollowing(ids: Set<String>) {
         val s = ids.toMutableSet()
         for (k in pendingFollows.keys()) { if (pendingFollows.getBoolean(k)) s.add(k) else s.remove(k) }
         following = s; save()

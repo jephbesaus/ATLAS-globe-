@@ -410,7 +410,7 @@ private fun loginWith(ctx: Context, store: ProfileStore, email: String, password
         p.optString("province"), p.optString("city"), photo, id), pin)
     store.email = p.optString("email"); store.bio = p.optString("bio")
     FeedRepo.init(ctx)
-    r.json?.optJSONArray("follows")?.let { a -> FeedRepo.setFollowing((0 until a.length()).map { a.getString(it) }.toSet()) }
+    r.json?.optJSONArray("follows")?.let { a -> FeedRepo.syncFollowing((0 until a.length()).map { a.getString(it) }.toSet()) }
     runCatching { com.atlasglobe.app.connect.AtlasConnectManager.refresh(ctx) }       // le VPN reprend le compte
     return null
 }
