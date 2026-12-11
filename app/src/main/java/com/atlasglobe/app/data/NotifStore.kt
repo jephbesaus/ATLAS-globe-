@@ -22,13 +22,13 @@ object NotifStore {
             val a = JSONArray(file!!.readText())
             (0 until a.length()).map { val o = a.getJSONObject(it)
                 AppNotification(o.getString("id"), o.getString("type"), o.getString("title"),
-                    o.getString("text"), o.getLong("t"), o.getBoolean("read")) }
+                    o.getString("text"), o.getLong("t"), o.getBoolean("read"), o.optString("ref", "")) }
         }.getOrDefault(emptyList())
     }
 
-    @Synchronized fun add(type: String, title: String, text: String) {
+    @Synchronized fun add(type: String, title: String, text: String, ref: String = "") {
         items = (listOf(AppNotification(UUID.randomUUID().toString(), type, title, text,
-            System.currentTimeMillis(), false)) + items).take(100)
+            System.currentTimeMillis(), false, ref)) + items).take(200)
         save()
     }
 
@@ -37,7 +37,7 @@ object NotifStore {
     private fun save() {
         val a = JSONArray()
         items.forEach { a.put(JSONObject().put("id", it.id).put("type", it.type).put("title", it.title)
-            .put("text", it.text).put("t", it.createdAt).put("read", it.read)) }
+            .put("text", it.text).put("t", it.createdAt).put("read", it.read).put("ref", it.ref)) }
         runCatching { file?.writeText(a.toString()) }
     }
 }

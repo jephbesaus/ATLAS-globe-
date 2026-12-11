@@ -17,5 +17,8 @@ object Routes {
     const val CONTACTS = "contacts"
     const val GROUP_NEW = "group_new"
     const val GROUP_INFO = "group_info/{id}"
+    const val PROFILE = "profile/{id}"
+    const val POST = "post/{id}"
+    const val VIDEOS = "videos"
     const val RESELLER = "reseller"   // n'existe que si approuvé par l'admin
 }

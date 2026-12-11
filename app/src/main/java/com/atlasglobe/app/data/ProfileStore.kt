@@ -16,7 +16,14 @@ data class Profile(
 
 /** Profil local (aucun serveur, 0 Mo). Le PIN n'est jamais stocké en clair. */
 class ProfileStore(ctx: Context) {
-    private val p = ctx.applicationContext.getSharedPreferences("atlas_profile", Context.MODE_PRIVATE)
+    private val appCtx = ctx.applicationContext
+    private val p = appCtx.getSharedPreferences("atlas_profile", Context.MODE_PRIVATE)
+
+    /** Annule une inscription ou une connexion qui n'a pas abouti. */
+    fun clear() {
+        p.edit().clear().commit()
+        appCtx.getSharedPreferences("atlas_server", Context.MODE_PRIVATE).edit().putBoolean("registered", false).commit()
+    }
 
     val isRegistered: Boolean get() = p.getBoolean("registered", false)
 

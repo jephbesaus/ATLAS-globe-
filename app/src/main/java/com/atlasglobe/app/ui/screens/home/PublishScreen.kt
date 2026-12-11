@@ -67,6 +67,14 @@ fun PublishScreen(mode: String, onDone: () -> Unit) {
     var caption by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var medias by remember { mutableStateOf<List<String>>(emptyList()) }          // publication : jusqu'à 10 photos d'un coup
+    val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            busy = true
+            medias = withContext(Dispatchers.IO) { uris.take(10).mapNotNull { ImageUtil.saveScaled(ctx, it, 1080, File(ctx.filesDir, "media/${UUID.randomUUID()}.jpg")) } }
+            busy = false
+        }
+    }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             busy = true
@@ -83,14 +91,29 @@ fun PublishScreen(mode: String, onDone: () -> Unit) {
         }
     }
     val needsMedia = mode != "text"
-    val canPublish = !busy && when (mode) { "text" -> caption.isNotBlank(); else -> media != null }
+    val canPublish = !busy && when (mode) { "text" -> caption.isNotBlank(); "post" -> medias.isNotEmpty(); else -> media != null }
 
     Column(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding().navigationBarsPadding().imePadding()
         .verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text(when (mode) { "story" -> "Nouvelle story"; "text" -> "Nouveau texte"; "video" -> "Nouvelle vidéo"; else -> "Nouvelle publication" },
             color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(20.dp))
-        if (needsMedia) {
+        if (mode == "post") {
+            Box(Modifier.fillMaxWidth().aspectRatio(if (medias.isEmpty()) 1f else 3f).border(1.dp, Atlas.Grey)
+                .clickable { pickMany.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, contentAlignment = Alignment.Center) {
+                if (medias.isEmpty()) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Filled.AddPhotoAlternate, null, tint = Color.White, modifier = Modifier.size(44.dp))
+                    Spacer(Modifier.height(8.dp)); Text("Choisir jusqu'à 10 photos", color = Atlas.Grey)
+                } else Text("${medias.size} photo(s) · touchez pour changer", color = Color.White)
+            }
+            medias.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { path -> PickedThumb(path, Modifier.weight(1f).aspectRatio(1f)) }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        } else if (needsMedia) {
             val bmp by rememberLocalBitmap(if (mode == "video") null else media)
             Box(Modifier.fillMaxWidth().aspectRatio(if (mode == "video") 16f / 9f else 1f).border(1.dp, Atlas.Grey)
                 .clickable {
@@ -123,10 +146,16 @@ fun PublishScreen(mode: String, onDone: () -> Unit) {
                 "story" -> FeedRepo.addStory(media!!)
                 "text" -> FeedRepo.addPost("text", caption.trim(), null)
                 "video" -> FeedRepo.addPost("video", caption.trim(), media)
-                else -> FeedRepo.addPost("image", caption.trim(), media)
+                else -> FeedRepo.addPost("image", caption.trim(), medias.first(), medias.drop(1))
             }
             Toast.makeText(ctx, "Publié. L'envoi se fera dès qu'il y aura une connexion.", Toast.LENGTH_SHORT).show()
             onDone()
         }
     }
+}
+
+@Composable
+private fun PickedThumb(path: String, modifier: Modifier) {
+    val bmp by rememberLocalBitmap(path, 240)
+    Box(modifier.background(Atlas.Card)) { bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
 }

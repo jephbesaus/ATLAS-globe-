@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -59,9 +60,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,7 +75,7 @@ import com.atlasglobe.app.connect.AcServer
 import com.atlasglobe.app.connect.AtlasConnectManager
 import com.atlasglobe.app.connect.AtlasConnectManager.Status
 import com.atlasglobe.app.connect.Countries
-import com.atlasglobe.app.ui.components.DotGlobe
+import com.atlasglobe.app.ui.components.LogoGlobe
 import com.atlasglobe.app.ui.components.SpinningGlobe
 import com.atlasglobe.app.ui.components.Text
 import com.atlasglobe.app.ui.components.rememberGlobeRotation
@@ -152,19 +156,30 @@ private fun LinkChip(label: String, icon: ImageVector, modifier: Modifier, onCli
     }
 }
 
+/** Un pays dans la bande de l'accueil : drapeau, nom, nombre de serveurs ; une barre verticale sépare chaque pays. */
 @Composable
-internal fun CountryCard(iso: String, count: Int, selected: Boolean, modifier: Modifier, flagSize: Int = 28, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(modifier.clip(shape)
-        .background(Brush.verticalGradient(listOf(AcGreen.copy(alpha = if (selected) 0.24f else 0.10f), Color.White.copy(alpha = 0.04f))))
-        .border(if (selected) 1.5.dp else 1.dp, if (selected) AcGreen else Color.White.copy(alpha = 0.14f), shape).clickable { onClick() }.padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween) {
-        Text(Countries.flag(iso), color = Color.White, fontSize = flagSize.sp)
-        Column {
-            Text(Countries.name(iso), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-            Text("$count serveur" + (if (count > 1) "s" else ""), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
-        }
+private fun CountryTile(iso: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    Column(Modifier.width(118.dp).background(if (selected) AcGreen.copy(alpha = 0.14f) else Color.Transparent).clickable { onClick() }.padding(horizontal = 8.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(Countries.flag(iso), color = Color.White, fontSize = 36.sp)
+        Spacer(Modifier.height(8.dp))
+        Text(Countries.name(iso), color = if (selected) AcGreen else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2)
+        Text("$count serveur" + (if (count > 1) "s" else ""), color = Atlas.Grey, fontSize = 11.sp)
     }
+}
+
+/** Un pays dans la page « Serveurs » : une ligne propre avec séparateur. */
+@Composable
+private fun CountryRow(iso: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(Countries.flag(iso), color = Color.White, fontSize = 30.sp); Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(Countries.name(iso), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("$count serveur" + (if (count > 1) "s" else ""), color = Atlas.Grey, fontSize = 12.sp)
+        }
+        if (selected) Icon(Icons.Filled.Check, null, tint = AcGreen)
+    }
+    HorizontalDivider(color = Atlas.Line)
 }
 
 // ============================================================ écran d'accueil : le bouton power
@@ -180,12 +195,11 @@ private fun PowerButton(status: Status, onClick: () -> Unit) {
     }
 }
 
-/** Barre de consommation : trafic de la session sur un palier qui s'agrandit (100 Mo, 500 Mo, 1 Go, 5 Go…). */
+/** Barre de consommation : trafic de la connexion sur 1 To. */
 @Composable
 private fun TrafficCard(used: Long, on: Boolean) {
-    val steps = longArrayOf(100L shl 20, 500L shl 20, 1L shl 30, 5L shl 30, 20L shl 30, 100L shl 30)
-    val cap = steps.firstOrNull { used < it } ?: steps.last()
-    val p = (used.toFloat() / cap.toFloat()).coerceIn(0f, 1f)
+    val cap = 1L shl 40
+    val p = if (used <= 0L) 0f else (used.toFloat() / cap.toFloat()).coerceIn(0.012f, 1f)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.06f))
         .border(1.dp, if (on) AcGreen.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp)).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -199,19 +213,15 @@ private fun TrafficCard(used: Long, on: Boolean) {
     }
 }
 
-// Position (latitude°, longitude°) d'un pays sur le globe ; un pays absent de la liste n'est simplement pas repéré.
-private val GEO: Map<String, Pair<Float, Float>> = mapOf(
-    "CD" to (-4.3f to 15.3f), "CG" to (-4.3f to 15.3f), "BQ" to (12.2f to -68.3f), "NL" to (52.4f to 4.9f), "DE" to (52.5f to 13.4f), "FR" to (48.9f to 2.4f),
-    "GB" to (51.5f to -0.1f), "US" to (38.9f to -77.0f), "CA" to (45.4f to -75.7f), "BR" to (-15.8f to -47.9f), "AR" to (-34.6f to -58.4f), "MX" to (19.4f to -99.1f),
-    "ZA" to (-25.7f to 28.2f), "NG" to (9.1f to 7.5f), "KE" to (-1.3f to 36.8f), "EG" to (30.0f to 31.2f), "MA" to (34.0f to -6.8f), "SN" to (14.7f to -17.4f),
-    "CI" to (5.3f to -4.0f), "CM" to (3.9f to 11.5f), "AO" to (-8.8f to 13.2f), "RW" to (-1.9f to 30.1f), "UG" to (0.3f to 32.6f), "TZ" to (-6.8f to 39.3f),
-    "ET" to (9.0f to 38.7f), "TR" to (39.9f to 32.9f), "AE" to (25.2f to 55.3f), "SA" to (24.7f to 46.7f), "IN" to (28.6f to 77.2f), "SG" to (1.35f to 103.8f),
-    "JP" to (35.7f to 139.7f), "KR" to (37.6f to 127.0f), "HK" to (22.3f to 114.2f), "CN" to (39.9f to 116.4f), "AU" to (-33.9f to 151.2f), "ES" to (40.4f to -3.7f),
-    "IT" to (41.9f to 12.5f), "PT" to (38.7f to -9.1f), "BE" to (50.8f to 4.4f), "CH" to (46.9f to 7.4f), "SE" to (59.3f to 18.1f), "PL" to (52.2f to 21.0f),
-    "RU" to (55.8f to 37.6f), "UA" to (50.5f to 30.5f), "RO" to (44.4f to 26.1f), "FI" to (60.2f to 24.9f), "IE" to (53.3f to -6.3f), "LU" to (49.6f to 6.1f),
-    "AT" to (48.2f to 16.4f), "CZ" to (50.1f to 14.4f), "ID" to (-6.2f to 106.8f), "TH" to (13.8f to 100.5f), "VN" to (21.0f to 105.8f), "MY" to (3.1f to 101.7f),
-    "PH" to (14.6f to 121.0f), "PK" to (33.7f to 73.0f), "IL" to (31.8f to 35.2f), "CL" to (-33.4f to -70.7f), "CO" to (4.7f to -74.1f), "PE" to (-12.0f to -77.0f)
-)
+/** Une étape de la page « Essai gratuit » : rejoindre un canal. */
+@Composable
+private fun SocialStep(label: String, done: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.06f))
+        .border(1.dp, if (done) AcGreen else Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp)).clickable { if (!done) onClick() }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (done) Icon(Icons.Filled.Check, null, tint = AcGreen) else Text("Ouvrir", color = AcGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
 
 @Composable
 private fun MenuLogo(onClick: () -> Unit) {
@@ -241,7 +251,8 @@ internal fun ConnectHome(tick: Long, onPower: () -> Unit, onOpen: (String) -> Un
     val update = m.updateAvailable(ctx)
     val codes = remember(m.servers) { Countries.sorted(m.servers.map { it.country }, Countries.detect(ctx)) }
     val sel = m.selected
-    val marks = remember(m.servers) { m.servers.map { it.country }.distinct().mapNotNull { GEO[it] } }
+    val spin = if (status == Status.OFF) 0.6f else rot      // le logo ne tourne que lorsque le VPN est allumé
+    val customSel = sel?.id == AtlasConnectManager.CUSTOM_ID
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(if (on) Color(0xFF04210E) else Color.Black, Color.Black))).statusBarsPadding()
         .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         // ---- en-tête : nom, actualiser, menu ----
@@ -274,21 +285,22 @@ internal fun ConnectHome(tick: Long, onPower: () -> Unit, onOpen: (String) -> Un
             Stat("Upload", fmtMbps(m.upMbps), on, Modifier.weight(1f))
             Stat("Ping", if (m.pingMs >= 0) "${m.pingMs} ms" else "— ms", on, Modifier.weight(1f))
         }
-        // ---- globe très grand derrière le bouton power ; le chrono se lit par-dessus ----
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().height(440.dp), contentAlignment = Alignment.Center) {
-            DotGlobe(rot, 420.dp, if (on) AcGreen else Color.White, Modifier.requiredSize(420.dp), marks)
-            Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(fmtTime(rem), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Light)
-                Text(if (rem > 0L) "Temps restant" else "Aucun temps disponible", color = Atlas.Grey, fontSize = 12.sp)
-                Text(if (on && m.serverHost.isNotEmpty()) m.serverHost else "—", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+        // ---- logo Atlas en très grand derrière le bouton power, d'un bord à l'autre de l'écran ; le chrono se lit par-dessus ----
+        val screenW = LocalConfiguration.current.screenWidthDp.dp
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.requiredSize(screenW), contentAlignment = Alignment.Center) {
+            LogoGlobe(spin, if (on) AcGreen.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.40f), Modifier.fillMaxSize(), 0.55f)
+            Column(Modifier.align(Alignment.TopCenter).padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (customSel) "Libre" else fmtTime(rem), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Light)
+                Text(when { customSel -> "Votre configuration · sans décompte"; rem <= 0L -> "Aucun temps disponible"; on -> "Temps restant"; else -> "Temps disponible · en pause" }, color = Atlas.Grey, fontSize = 12.sp)
+                Text(if (on) (if (m.state?.hideIp == false && m.serverHost.isNotEmpty()) m.serverHost else "Connexion sécurisée") else "—", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
             }
             Box(Modifier.size(230.dp).drawBehind {
                 if (on) drawCircle(brush = Brush.radialGradient(listOf(AcGreen.copy(alpha = 0.40f), Color.Transparent)), radius = size.minDimension / 2f)
             }, contentAlignment = Alignment.Center) { PowerButton(status, onPower) }
         }
         Text(when (status) { Status.ON -> "Connecté"; Status.CONNECTING -> "Connexion…"; else -> "Déconnecté" }, color = if (on) AcGreen else Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Text(if (sel != null) Countries.flag(sel.country) + "  Serveur " + sel.name else "Aucun serveur choisi", color = Atlas.Grey, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        Text(if (sel != null) (if (sel.id == AtlasConnectManager.CUSTOM_ID) "Ma configuration" else Countries.flag(sel.country) + "  Serveur " + sel.name) else "Aucun serveur choisi", color = Atlas.Grey, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
         if (m.message.isNotEmpty() && status == Status.OFF) Text(m.message, color = Atlas.Alert, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         // ---- pays ----
         Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -296,8 +308,16 @@ internal fun ConnectHome(tick: Long, onPower: () -> Unit, onOpen: (String) -> Un
             Text("Voir tout", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.clickable { onOpen("countries") }.padding(8.dp))
         }
         if (codes.isEmpty()) Text(if (m.serversLoading) "Chargement des serveurs…" else "Aucun serveur disponible pour le moment. Touchez ↻ pour actualiser.", color = Atlas.Grey, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
-        else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            items(codes, key = { it }) { iso -> CountryCard(iso, m.servers.count { it.country == iso }, sel?.country == iso, Modifier.width(160.dp).height(112.dp)) { onCountry(iso) } }
+        else Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.05f)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))) {
+            LazyRow(modifier = Modifier.fillMaxWidth()) {
+                items(codes.size) { i ->
+                    val iso = codes[i]
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (i > 0) Box(Modifier.width(1.dp).height(84.dp).background(Color.White.copy(alpha = 0.16f)))
+                        CountryTile(iso, m.servers.count { it.country == iso }, sel?.country == iso) { onCountry(iso) }
+                    }
+                }
+            }
         }
         // ---- liens Atlas ----
         Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -317,29 +337,30 @@ internal fun CountriesPage(onBack: () -> Unit, onPick: (String) -> Unit) {
     PageScaffold("Serveurs", onBack) {
         Column(Modifier.padding(horizontal = 16.dp)) { LineField(q, { q = it }, "Rechercher un pays", error = false) }
         if (all.isEmpty()) Text("Aucun serveur disponible pour le moment. Revenez à l'accueil et touchez ↻ pour actualiser.", color = Atlas.Grey, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp))
-        LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
-            items(shown, key = { it }) { iso -> CountryCard(iso, m.servers.count { it.country == iso }, m.selected?.country == iso, Modifier.fillMaxWidth().height(120.dp), flagSize = 32) { onPick(iso) } }
+        LazyColumn(Modifier.weight(1f)) {
+            items(shown, key = { it }) { iso -> CountryRow(iso, m.servers.count { it.country == iso }, m.selected?.country == iso) { onPick(iso) } }
         }
     }
 }
 
 @Composable
 internal fun CountryServersPage(iso: String, onBack: () -> Unit, onPick: (AcServer) -> Unit) {
-    val m = AtlasConnectManager; val paid = (m.state?.expiresAt ?: 0L) > System.currentTimeMillis()
+    val m = AtlasConnectManager; val paid = (m.state?.paidMs ?: 0L) > 0L
     val list = m.servers.filter { it.country == iso }
     PageScaffold(Countries.flag(iso) + "  " + Countries.name(iso), onBack) {
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(list, key = { it.id }) { s ->
-                Row(Modifier.fillMaxWidth().clickable { onPick(s) }.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                val on = m.selected?.id == s.id; val shape = RoundedCornerShape(16.dp)
+                Row(Modifier.fillMaxWidth().clip(shape).background(if (on) AcGreen.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.06f))
+                    .border(if (on) 1.5.dp else 1.dp, if (on) AcGreen else Color.White.copy(alpha = 0.12f), shape).clickable { onPick(s) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Serveur " + s.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        if (s.speed.isNotBlank()) Text(s.speed, color = Atlas.Grey, fontSize = 13.sp)
+                        if (s.speed.isNotBlank()) Text(s.speed, color = AcGreen, fontSize = 12.sp)
                     }
-                    if (m.selected?.id == s.id) { Icon(Icons.Filled.Check, null, tint = AcGreen, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
+                    if (on) { Icon(Icons.Filled.Check, null, tint = AcGreen, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
                     if (!s.free && !paid) { Icon(Icons.Filled.Lock, null, tint = Atlas.Grey, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)) }
                     Pill(if (s.free) "Gratuit" else "Payant", s.free)
                 }
-                HorizontalDivider(color = Atlas.Line)
             }
         }
     }
@@ -363,13 +384,13 @@ internal fun SpeedPage(onBack: () -> Unit) {
 
 // ============================================================ profil, essai gratuit
 @Composable
-internal fun ProfilePage(onBack: () -> Unit, onTrial: () -> Unit, onTariffs: () -> Unit, onNet: () -> Unit) {
+internal fun ProfilePage(onBack: () -> Unit, onTrial: () -> Unit, onTariffs: () -> Unit, onNet: () -> Unit, onCustom: () -> Unit) {
     val ctx = LocalContext.current; val st = AtlasConnectManager.state
     PageScaffold("Profil", onBack) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             if (st != null) {
                 Text(st.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-                Text(if (st.expiresAt > System.currentTimeMillis()) "Abonnement actif jusqu'au " + day(st.expiresAt) else "Aucun abonnement actif", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+                Text(if (st.paidMs > 0L) "Temps payé restant : " + fmtTime(st.paidMs) + " (ne baisse que pendant la connexion)" else "Aucun temps payé", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
                 Text("Temps gratuit : " + fmtTime(st.freeMs), color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
             }
             MenuRow(Icons.Filled.PlayCircle, "Essai gratuit", "Regardez des vidéos pour gagner du temps de connexion", onTrial)
@@ -391,6 +412,11 @@ internal fun TrialPage(onBack: () -> Unit) {
     var msg by remember { mutableStateOf("") }; var done by remember { mutableStateOf(false) }; var wait by remember { mutableStateOf(false) }
     BackHandler(enabled = busy) { }
     val st = AtlasConnectManager.state
+    val m0 = AtlasConnectManager
+    var tgOk by remember { mutableStateOf(m0.social("tg")) }; var waOk by remember { mutableStateOf(m0.social("wa")) }
+    var tgAt by remember { mutableStateOf(0L) }; var waAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(tgAt) { if (tgAt > 0L) { kotlinx.coroutines.delay(8000); m0.setSocial("tg"); tgOk = true } }
+    LaunchedEffect(waAt) { if (waAt > 0L) { kotlinx.coroutines.delay(8000); m0.setSocial("wa"); waOk = true } }
     PageScaffold("Essai gratuit", { if (!busy) onBack() }) {
         Column(Modifier.weight(1f).padding(20.dp)) {
             Text("Regardez des vidéos pour gagner du temps de connexion gratuite. Ce temps s'utilise sur les serveurs « Gratuit » et ne diminue que lorsque vous êtes connecté.", color = Atlas.Grey, fontSize = 14.sp)
@@ -400,8 +426,12 @@ internal fun TrialPage(onBack: () -> Unit) {
                 Text(if (wait) "Chargement de la vidéo $step / $total…" else "Vidéo $step / $total", color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
                 Text("Ne fermez pas cet écran avant la fin.", color = Atlas.Grey, fontSize = 12.sp)
             } else {
+                SocialStep("1. Rejoindre le canal Telegram", tgOk) { openUrl(ctx, TELEGRAM_URL); tgAt = System.currentTimeMillis() }
+                Spacer(Modifier.height(10.dp))
+                SocialStep("2. Rejoindre le canal WhatsApp", waOk) { openUrl(ctx, WHATSAPP_URL); waAt = System.currentTimeMillis() }
+                Spacer(Modifier.height(16.dp))
                 if (msg.isNotEmpty()) Text(msg, color = Atlas.Alert, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp))
-                WhiteButton("Regarder les vidéos", true) {
+                WhiteButton(if (tgOk && waOk) "3. Regarder les vidéos" else "Rejoignez d'abord les 2 canaux", tgOk && waOk) {
                     busy = true; msg = ""; step = 0
                     scope.launch {
                         val (ticket, err) = withContext(Dispatchers.IO) { AtlasConnectManager.rewardStart() }
@@ -413,7 +443,7 @@ internal fun TrialPage(onBack: () -> Unit) {
                             step = i; wait = true
                             val watched = suspendCancellableCoroutine<Boolean> { cont -> RewardAds.show(act!!) { r -> if (cont.isActive) cont.resume(r) } }
                             wait = false
-                            if (!watched) { ok = false; msg = "Aucune vidéo disponible pour le moment, ou elle a été fermée trop tôt. Réessayez plus tard." }
+                            if (!watched) { ok = false; msg = "Vidéo indisponible (" + RewardAds.lastError.ifEmpty { "fermée trop tôt" } + "). Réessayez plus tard." }
                             i++
                         }
                         if (ok) { val e = withContext(Dispatchers.IO) { AtlasConnectManager.rewardClaim(ticket.nonce) }; if (e == null) done = true else msg = e }
@@ -558,4 +588,44 @@ private fun NetClients(st: com.atlasglobe.app.connect.NetState, ctx: Context, ac
         text = { Text("Envoyez ce token au client :\n\n$created", color = Color.White) },
         confirmButton = { TextButton({ copyText(ctx, created); created = "" }) { Text("Copier", color = Color.White) } },
         dismissButton = { TextButton({ created = "" }) { Text("Fermer", color = Atlas.Grey) } })
+}
+
+// ============================================================ « Ma configuration » : coller un lien, un JSON ou un abonnement
+private fun clipText(ctx: Context): String =
+    runCatching { (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty() }.getOrDefault("")
+
+@Composable
+internal fun CustomPage(onBack: () -> Unit, onUse: () -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val m = AtlasConnectManager
+    var text by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }; var msg by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(m.hasCustom()) }
+    PageScaffold("Ma configuration", onBack) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp)) {
+            Text("Collez un lien (vless://, vmess://, trojan://, ss://, hysteria2://, tuic://, ssh://), un fichier JSON ou un lien d'abonnement. Le moteur reconnaît le format tout seul et s'y connecte, sans Internet et sans token, comme DarkTunnel.", color = Atlas.Grey, fontSize = 14.sp)
+            if (saved) {
+                Spacer(Modifier.height(14.dp))
+                Text("Configuration enregistrée : " + m.customInfo(), color = AcGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    LinkChip("Utiliser", Icons.Filled.Check, Modifier.weight(1f)) { m.select(AtlasConnectManager.CUSTOM); onUse() }
+                    LinkChip("Supprimer", Icons.Filled.Lock, Modifier.weight(1f)) { m.clearCustom(); saved = false }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            BasicTextField(value = text, onValueChange = { text = it; msg = "" }, textStyle = TextStyle(color = Color.White, fontSize = 13.sp), cursorBrush = SolidColor(Color.White),
+                modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp)).padding(12.dp))
+            Spacer(Modifier.height(10.dp))
+            LinkChip("Coller depuis le presse-papiers", Icons.Filled.Receipt, Modifier.fillMaxWidth()) { text = clipText(ctx); msg = "" }
+            if (msg.isNotEmpty()) Text(msg, color = Atlas.Alert, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            Spacer(Modifier.height(16.dp))
+            WhiteButton(if (busy) "Analyse…" else "Enregistrer et utiliser", text.isNotBlank() && !busy) {
+                busy = true; msg = ""
+                scope.launch {
+                    val e = withContext(Dispatchers.IO) { m.importCustom(ctx, text) }
+                    busy = false
+                    if (e == null) { saved = true; text = ""; Toast.makeText(ctx, "Configuration enregistrée", Toast.LENGTH_SHORT).show(); onUse() } else msg = e
+                }
+            }
+        }
+    }
 }

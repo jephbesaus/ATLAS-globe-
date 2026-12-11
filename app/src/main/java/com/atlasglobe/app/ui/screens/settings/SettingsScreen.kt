@@ -108,6 +108,8 @@ fun SettingsScreen(onOpenChat: (String) -> Unit, onOpenReseller: () -> Unit) {
 @Composable
 private fun Home(store: ProfileStore, go: (String) -> Unit, onOpenReseller: () -> Unit) {
     val me = store.load()
+    val ctx = LocalContext.current
+    var askOut by remember { mutableStateOf(false) }
     Body {
         Row(Modifier.fillMaxWidth().clickable { go("profile") }.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar("${me?.prenom} ${me?.nom}", me?.photoPath, 64.dp); Spacer(Modifier.width(16.dp))
@@ -139,7 +141,13 @@ private fun Home(store: ProfileStore, go: (String) -> Unit, onOpenReseller: () -
         Item("À propos", "Qui sommes-nous, avantages, créateur") { go("about") }
         Item("Atlas Connect", "VPN Atlas") { go("atlasconnect") }
         Item("Verrouiller maintenant", "") { AppLockState.unlocked = false }
+        Item("Déconnexion", "Quitter ce compte sur ce téléphone", Atlas.Alert) { askOut = true }
     }
+    if (askOut) AlertDialog(onDismissRequest = { askOut = false }, containerColor = Atlas.Card,
+        title = { Text("Se déconnecter ?", color = Color.White) },
+        text = { Text("Vous pourrez revenir quand vous voulez avec votre e-mail et votre mot de passe. Vos publications, vos abonnés et votre accès VPN vous attendent.", color = Atlas.Grey) },
+        confirmButton = { TextButton({ askOut = false; Session.logout(ctx) }) { Text("Déconnexion", color = Atlas.Alert) } },
+        dismissButton = { TextButton({ askOut = false }) { Text("Annuler", color = Color.White) } })
 }
 
 // ---------------- Profil + confirmation du compte ----------------

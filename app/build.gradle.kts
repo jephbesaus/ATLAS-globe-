@@ -3,6 +3,16 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 android {
+    // atlas-fixed-signing : meme signature a chaque compilation, donc mise a jour PAR-DESSUS l'ancienne application, sans desinstaller
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storeType = "pkcs12"
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     namespace = "com.atlasglobe.app"
     compileSdk = 34
     defaultConfig {

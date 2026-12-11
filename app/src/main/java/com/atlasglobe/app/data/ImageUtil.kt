@@ -29,6 +29,16 @@ object ImageUtil {
         } catch (e: Exception) { null }
     }
 
+    /** JPEG sous une taille maximale (envoi au serveur) : la qualité baisse jusqu'à ce que ça rentre. */
+    fun jpegBytes(path: String, maxBytes: Int): ByteArray? {
+        val bmp = decodeScaled(path, 1080) ?: return null
+        for (q in intArrayOf(82, 70, 58, 46, 36)) {
+            val o = java.io.ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.JPEG, q, o)
+            if (o.size() <= maxBytes) return o.toByteArray()
+        }
+        return null
+    }
+
     fun saveProfilePhoto(ctx: Context, uri: Uri): String? =
         saveScaled(ctx, uri, 512, File(ctx.filesDir, "profile.jpg"), 85)
 

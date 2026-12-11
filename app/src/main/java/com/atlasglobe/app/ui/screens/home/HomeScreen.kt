@@ -28,7 +28,8 @@ import com.atlasglobe.app.ui.components.Avatar
 import com.atlasglobe.app.ui.theme.Atlas
 
 @Composable
-fun HomeScreen(me: Profile, onOpenStory: (String) -> Unit, onOpenImage: (String) -> Unit, onAddStory: () -> Unit) {
+fun HomeScreen(me: Profile, onOpenStory: (String) -> Unit, onOpenImage: (String) -> Unit, onAddStory: () -> Unit,
+               onOpenProfile: (String) -> Unit = {}, onOpenVideos: () -> Unit = {}) {
     val online by rememberOnline()
     var tab by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf<Post?>(null) }
@@ -73,7 +74,7 @@ fun HomeScreen(me: Profile, onOpenStory: (String) -> Unit, onOpenImage: (String)
         item {
             Row(Modifier.fillMaxWidth()) {
                 listOf("Publication", "Vidéo").forEachIndexed { i, t ->
-                    Column(Modifier.weight(1f).clickable { tab = i }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.weight(1f).clickable { if (i == 1) onOpenVideos() else tab = i }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(t, color = if (tab == i) Color.White else Atlas.Grey, fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal,
                             fontSize = 15.sp, modifier = Modifier.padding(vertical = 10.dp))
                         Box(Modifier.fillMaxWidth().height(if (tab == i) 2.dp else 1.dp).background(if (tab == i) Color.White else Atlas.Line))
@@ -85,7 +86,7 @@ fun HomeScreen(me: Profile, onOpenStory: (String) -> Unit, onOpenImage: (String)
         }
         if (tab == 0) {
             items(posts.filter { it.kind != "video" }, key = { it.id }) { p ->
-                PostCard(p, me.atlasId, p.authorId in following) { onOpenImage(p.id) }
+                PostCard(p, me.atlasId, p.authorId in following, onOpenProfile = onOpenProfile) { onOpenImage(p.id) }
             }
         } else {
             val vids = posts.filter { it.kind == "video" }
@@ -94,7 +95,7 @@ fun HomeScreen(me: Profile, onOpenStory: (String) -> Unit, onOpenImage: (String)
                     color = Atlas.Grey, fontSize = 14.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(40.dp))
             } else items(vids, key = { it.id }) { p ->
-                PostCard(p, me.atlasId, p.authorId in following, onOpenVideo = { playing = p }) { onOpenImage(p.id) }
+                PostCard(p, me.atlasId, p.authorId in following, onOpenVideo = { playing = p }, onOpenProfile = onOpenProfile) { onOpenImage(p.id) }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }

@@ -1,5 +1,9 @@
 package com.atlasglobe.app.ui.screens.home
 
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
 import android.widget.Toast
 import com.atlasglobe.app.ui.components.Text
 import androidx.compose.foundation.Image
@@ -11,7 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,47 +35,44 @@ import com.atlasglobe.app.ui.components.rememberLocalBitmap
 import com.atlasglobe.app.ui.components.timeAgo
 import com.atlasglobe.app.ui.theme.Atlas
 
+private val LoveRed = Color(0xFFFF3B5C)
+
 @Composable
-fun PostCard(post: Post, myId: String, following: Boolean, onOpenVideo: () -> Unit = {}, onOpenImage: () -> Unit) {
+fun PostCard(post: Post, myId: String, following: Boolean, onOpenVideo: () -> Unit = {}, onOpenProfile: (String) -> Unit = {}, onOpenImage: () -> Unit) {
     val ctx = LocalContext.current
     val own = post.authorId == myId
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val imgs = if (post.kind == "image") listOfNotNull(post.mediaPath) + post.media2 else emptyList()
 
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-        // En-tête : photo, nom, suivre, menu
+        // En-tête : photo, nom (touchez pour voir le profil), suivre, menu
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(post.authorName, post.authorPhoto, 40.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(post.authorName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
-                    if (post.official || post.cert > 0 || (own && com.atlasglobe.app.settings.SettingsStore.certLevel > 0)) { Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Filled.Verified, "Compte officiel", tint = Color.White, modifier = Modifier.size(16.dp)) }
+            Row(Modifier.weight(1f).clickable(enabled = !post.official) { onOpenProfile(post.authorId) }, verticalAlignment = Alignment.CenterVertically) {
+                Avatar(post.authorName, post.authorPhoto, 40.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(post.authorName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
+                        if (post.official || post.cert > 0 || (own && com.atlasglobe.app.settings.SettingsStore.certLevel > 0)) { Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Filled.Verified, "Compte officiel", tint = Color.White, modifier = Modifier.size(16.dp)) }
+                    }
+                    Text(timeAgo(post.createdAt) + if (!post.synced) "  ·  en attente d'envoi" else "", color = Atlas.Grey, fontSize = 12.sp)
                 }
-                Text(timeAgo(post.createdAt) + if (!post.synced) "  ·  en attente d'envoi" else "",
-                    color = Atlas.Grey, fontSize = 12.sp)
             }
-            if (!own) {
+            if (!own && !post.official) {
                 Box(Modifier.border(1.dp, if (following) Atlas.Grey else Color.White, RoundedCornerShape(4.dp))
                     .clickable { FeedRepo.toggleFollow(post.authorId) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (following) "Abonné" else "Suivre", color = if (following) Atlas.Grey else Color.White, fontSize = 12.sp)
                 }
             }
             Box {
-                Icon(Icons.Filled.MoreVert, "Options", tint = Color.White,
-                    modifier = Modifier.padding(start = 6.dp).size(26.dp).clickable { menu = true })
+                Icon(Icons.Filled.MoreVert, "Options", tint = Color.White, modifier = Modifier.padding(start = 6.dp).size(26.dp).clickable { menu = true })
                 DropdownMenu(menu, { menu = false }, modifier = Modifier.background(Atlas.Card)) {
                     if (own) {
-                        DropdownMenuItem(text = { Text("Supprimer", color = Atlas.Alert) },
-                            onClick = { menu = false; confirmDelete = true })
+                        DropdownMenuItem(text = { Text("Supprimer", color = Atlas.Alert) }, onClick = { menu = false; confirmDelete = true })
                     } else {
-                        if (post.kind == "image" && post.mediaPath != null)
-                            DropdownMenuItem(text = { Text("Télécharger", color = Color.White) }, onClick = {
-                                menu = false
-                                val ok = ImageUtil.saveToGallery(ctx, post.mediaPath)
-                                Toast.makeText(ctx, if (ok) "Image enregistrée dans la galerie" else "Échec de l'enregistrement", Toast.LENGTH_SHORT).show()
-                            })
+                        DropdownMenuItem(text = { Text("Télécharger", color = Color.White) }, onClick = { menu = false; download(ctx, post) })
                         DropdownMenuItem(text = { Text(if (post.saved) "Retirer des enregistrés" else "Enregistrer", color = Color.White) },
                             onClick = { menu = false; FeedRepo.toggleSave(post.id) })
                         DropdownMenuItem(text = { Text("Republier", color = Color.White) }, onClick = {
@@ -85,26 +86,21 @@ fun PostCard(post: Post, myId: String, following: Boolean, onOpenVideo: () -> Un
 
         post.repostFrom?.let { Text("Republié de $it", color = Atlas.Grey, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp)) }
 
-        // Média pleine largeur, cliquable
-        if (post.kind == "image" && post.mediaPath != null) {
-            val bmp by rememberLocalBitmap(post.mediaPath)
-            val b = bmp
-            if (b != null) Image(b.asImageBitmap(), null,
-                Modifier.fillMaxWidth().aspectRatio((b.width.toFloat() / b.height).coerceIn(0.8f, 1.5f)).clickable { onOpenImage() },
-                contentScale = ContentScale.Crop)
-            else Box(Modifier.fillMaxWidth().aspectRatio(1f))
-        }
-
+        if (imgs.isNotEmpty()) ImageGrid(imgs, onOpenImage)
         if (post.kind == "video") VideoThumb(post, onOpenVideo)
 
         if (post.text.isNotBlank()) Text(post.text, color = Color.White, fontSize = if (post.kind == "text") 17.sp else 15.sp,
             lineHeight = 22.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
 
-        // Actions : like (coche), enregistrer
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (post.likedByMe) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircleOutline, "J'aime",
-                tint = Color.White, modifier = Modifier.size(28.dp).clickable { FeedRepo.toggleLike(post.id) })
+        // Actions : j'aime (cœur), télécharger, enregistrer
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (post.likedByMe) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "J'aime",
+                tint = if (post.likedByMe) LoveRed else Color.White, modifier = Modifier.size(28.dp).clickable { FeedRepo.toggleLike(post.id) })
             if (post.likes > 0) Text("  ${post.likes}", color = Color.White, fontSize = 14.sp)
+            if (post.kind == "image" || post.kind == "video") {
+                Spacer(Modifier.width(22.dp))
+                Icon(Icons.Filled.Download, "Télécharger", tint = Color.White, modifier = Modifier.size(26.dp).clickable { download(ctx, post) })
+            }
             Spacer(Modifier.weight(1f))
             Icon(if (post.saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Enregistrer",
                 tint = Color.White, modifier = Modifier.size(26.dp).clickable { FeedRepo.toggleSave(post.id) })
@@ -118,4 +114,64 @@ fun PostCard(post: Post, myId: String, following: Boolean, onOpenVideo: () -> Un
         text = { Text("Elle sera retirée définitivement.", color = Atlas.Grey) },
         confirmButton = { TextButton({ confirmDelete = false; FeedRepo.deletePost(post.id) }) { Text("Supprimer", color = Atlas.Alert) } },
         dismissButton = { TextButton({ confirmDelete = false }) { Text("Annuler", color = Color.White) } })
+}
+
+/** Enregistre les photos dans la galerie, ou lance le téléchargement de la vidéo. */
+private fun download(ctx: Context, p: Post) {
+    if (p.kind == "image") {
+        val all = listOfNotNull(p.mediaPath) + p.media2
+        val ok = all.count { ImageUtil.saveToGallery(ctx, it) }
+        Toast.makeText(ctx, if (ok > 0) "$ok photo(s) enregistrée(s) dans la galerie" else "Échec de l'enregistrement", Toast.LENGTH_SHORT).show()
+    } else if (p.kind == "video") {
+        val u = p.mediaUrl
+        if (u == null) Toast.makeText(ctx, "Cette vidéo est déjà sur votre téléphone", Toast.LENGTH_SHORT).show()
+        else runCatching {
+            val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.enqueue(DownloadManager.Request(Uri.parse(u)).setTitle("Atlas").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_MOVIES, "Atlas/Atlas_${System.currentTimeMillis()}.mp4"))
+            Toast.makeText(ctx, "Téléchargement de la vidéo lancé", Toast.LENGTH_SHORT).show()
+        }.onFailure { Toast.makeText(ctx, "Téléchargement impossible", Toast.LENGTH_SHORT).show() }
+    } else Toast.makeText(ctx, "Rien à télécharger", Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun Cell(path: String, modifier: Modifier, more: Int = 0, onOpen: () -> Unit) {
+    val bmp by rememberLocalBitmap(path, 720)
+    Box(modifier.background(Atlas.Card).clickable { onOpen() }) {
+        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        if (more > 0) Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+            Text("+$more", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold) }
+    }
+}
+
+/** Plusieurs photos rangées comme sur Facebook : 1 grande, 2 côte à côte, 1 + 2, 2 × 2, 2 + 3 avec « +N ». */
+@Composable
+private fun ImageGrid(imgs: List<String>, onOpen: () -> Unit) {
+    val gap = 2.dp
+    when (imgs.size) {
+        1 -> {
+            val bmp by rememberLocalBitmap(imgs[0])
+            val b = bmp
+            if (b != null) Image(b.asImageBitmap(), null,
+                Modifier.fillMaxWidth().aspectRatio((b.width.toFloat() / b.height).coerceIn(0.8f, 1.5f)).clickable { onOpen() }, contentScale = ContentScale.Crop)
+            else Box(Modifier.fillMaxWidth().aspectRatio(1f))
+        }
+        2 -> Row(Modifier.fillMaxWidth().aspectRatio(2f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            imgs.forEach { Cell(it, Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen) } }
+        3 -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Cell(imgs[0], Modifier.fillMaxWidth().aspectRatio(1.7f), onOpen = onOpen)
+            Row(Modifier.fillMaxWidth().aspectRatio(2f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Cell(imgs[1], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen); Cell(imgs[2], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen) } }
+        4 -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth().aspectRatio(2f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Cell(imgs[0], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen); Cell(imgs[1], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen) }
+            Row(Modifier.fillMaxWidth().aspectRatio(2f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Cell(imgs[2], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen); Cell(imgs[3], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen) } }
+        else -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth().aspectRatio(2f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Cell(imgs[0], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen); Cell(imgs[1], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen) }
+            Row(Modifier.fillMaxWidth().aspectRatio(3f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Cell(imgs[2], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen); Cell(imgs[3], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen)
+                Cell(imgs[4], Modifier.weight(1f).fillMaxHeight(), more = imgs.size - 5, onOpen = onOpen) } }
+    }
 }

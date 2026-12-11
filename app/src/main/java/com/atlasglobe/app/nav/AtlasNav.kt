@@ -74,7 +74,7 @@ fun MainShell(store: ProfileStore) {
     val entry by tabs.currentBackStackEntryAsState()
     val current = entry?.destination?.route
     val fullscreen = current != null && (current.startsWith("publish") || current.startsWith("story") || current.startsWith("viewer") ||
-        current.startsWith("chat") || current.startsWith("contacts") || current.startsWith("group"))
+        current.startsWith("chat") || current.startsWith("contacts") || current.startsWith("group") || current.startsWith("videos"))
     var choose by remember { mutableStateOf(false) }
 
     // Toucher une notification ouvre la bonne page
@@ -84,6 +84,7 @@ fun MainShell(store: ProfileStore) {
             pending == "notifications" -> tabs.go(Routes.NOTIFICATIONS)
             pending == "connectivity" -> tabs.go(Routes.CONNECTIVITY)
             pending?.startsWith("chat:") == true -> tabs.navigate("chat/" + pending.removePrefix("chat:"))
+            pending?.startsWith("ref:") == true -> openRef(tabs, pending.removePrefix("ref:"))
         }
         if (pending != null) PendingOpen.route = null
     }
@@ -100,7 +101,9 @@ fun MainShell(store: ProfileStore) {
                         HomeScreen(me,
                             onOpenStory = { tabs.navigate("story/$it") },
                             onOpenImage = { tabs.navigate("viewer/$it") },
-                            onAddStory = { tabs.navigate("publish/story") })
+                            onAddStory = { tabs.navigate("publish/story") },
+                            onOpenProfile = { tabs.navigate("profile/$it") },
+                            onOpenVideos = { tabs.navigate(Routes.VIDEOS) })
                     }
                     composable(Routes.SEARCH) { PlaceholderScreen("Recherche") }
                     composable(Routes.MESSAGES) {
@@ -120,7 +123,14 @@ fun MainShell(store: ProfileStore) {
                     }
                     composable(Routes.SETTINGS) { com.atlasglobe.app.ui.screens.settings.SettingsScreen(onOpenChat = { tabs.navigate("chat/$it") }, onOpenReseller = { tabs.navigate(Routes.RESELLER) }) }
                     composable(Routes.CONNECTIVITY) { com.atlasglobe.app.ui.screens.connect.ConnectivityScreen { tabs.navigate("chat/$it") } }
-                    composable(Routes.NOTIFICATIONS) { NotificationsScreen() }
+                    composable(Routes.NOTIFICATIONS) { NotificationsScreen { openRef(tabs, it) } }
+                    composable(Routes.PROFILE, listOf(navArgument("id") { type = NavType.StringType })) {
+                        ProfileScreen(it.arguments?.getString("id") ?: "", me, onOpenPost = { id -> tabs.navigate("post/$id") }, onOpenStory = { id -> tabs.navigate("story/$id") })
+                    }
+                    composable(Routes.POST, listOf(navArgument("id") { type = NavType.StringType })) {
+                        PostDetailScreen(it.arguments?.getString("id") ?: "", me, onOpenProfile = { id -> tabs.navigate("profile/$id") }, onOpenImage = { id -> tabs.navigate("viewer/$id") })
+                    }
+                    composable(Routes.VIDEOS) { VideoFeedScreen(me, onBack = { tabs.popBackStack() }, onOpenProfile = { id -> tabs.navigate("profile/$id") }) }
                     composable(Routes.PUBLISH, listOf(navArgument("mode") { type = NavType.StringType })) {
                         PublishScreen(it.arguments?.getString("mode") ?: "post") { tabs.popBackStack() }
                     }
@@ -148,6 +158,19 @@ fun MainShell(store: ProfileStore) {
                     .clickable { choose = false; tabs.navigate("publish/$mode") }.padding(20.dp))
             }
         }
+    }
+}
+
+/** Ouvre la destination d'une notification : publication, story ou profil. */
+private fun openRef(nav: NavHostController, ref: String) {
+    val i = ref.indexOf(':')
+    if (i < 0) { nav.navigate(Routes.NOTIFICATIONS); return }
+    val v = ref.substring(i + 1)
+    when (ref.substring(0, i)) {
+        "post" -> nav.navigate("post/$v")
+        "story" -> nav.navigate("story/$v")
+        "profile" -> nav.navigate("profile/$v")
+        else -> nav.navigate(Routes.NOTIFICATIONS)
     }
 }
 

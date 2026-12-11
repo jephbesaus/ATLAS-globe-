@@ -11,7 +11,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
@@ -36,14 +39,27 @@ import com.atlasglobe.app.ui.components.rememberLocalBitmap
 import com.atlasglobe.app.ui.components.timeAgo
 import com.atlasglobe.app.ui.theme.Atlas
 
-/** Image en grand, zoom au pincement. Retour = bouton du téléphone. */
+/** Image(s) en grand : on glisse pour passer à la suivante, zoom au pincement. Retour = bouton du téléphone. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ImageViewer(postId: String) {
-    val path = FeedRepo.posts.firstOrNull { it.id == postId }?.mediaPath
+    val post = FeedRepo.posts.firstOrNull { it.id == postId }
+    val imgs = listOfNotNull(post?.mediaPath) + (post?.media2 ?: emptyList())
+    if (imgs.isEmpty()) { Box(Modifier.fillMaxSize().background(Color.Black)); return }
+    val pager = rememberPagerState(pageCount = { imgs.size })
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { i -> ZoomImage(imgs[i]) }
+        if (imgs.size > 1) Text("${pager.currentPage + 1} / ${imgs.size}", color = Color.White, fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(10.dp).background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+@Composable
+private fun ZoomImage(path: String) {
     val bmp by rememberLocalBitmap(path, 2048)
     var scale by remember { mutableFloatStateOf(1f) }
     val st = rememberTransformableState { z, _, _ -> scale = (scale * z).coerceIn(1f, 5f) }
-    Box(Modifier.fillMaxSize().background(Color.Black).transformable(st), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().transformable(st), contentAlignment = Alignment.Center) {
         bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale), contentScale = ContentScale.Fit) }
     }
 }

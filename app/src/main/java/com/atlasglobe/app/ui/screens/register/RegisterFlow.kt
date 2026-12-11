@@ -3,7 +3,11 @@ package com.atlasglobe.app.ui.screens.register
 import android.app.Activity
 import com.atlasglobe.app.ui.components.Text
 import android.bluetooth.BluetoothAdapter
+import android.content.Context
 import android.content.Intent
+import com.atlasglobe.app.sync.ServerSync
+import org.json.JSONObject
+import java.io.File
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,6 +60,7 @@ private const val S_BATT = 4
 private const val S_GEO = 5
 private const val S_PHOTO = 6
 private const val S_LOADING = 7
+private const val S_LOGIN = 8
 
 @Composable
 fun RegisterFlow(onFinished: () -> Unit) {
@@ -73,6 +78,8 @@ fun RegisterFlow(onFinished: () -> Unit) {
     var province by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var photo by remember { mutableStateOf<String?>(null) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
 
     fun next() {
         var s = step + 1
@@ -89,8 +96,11 @@ fun RegisterFlow(onFinished: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding().navigationBarsPadding().imePadding()) {
         when (step) {
-            S_FORM -> FormStep(nom, { nom = it }, prenom, { prenom = it }, pin, { pin = it.filter(Char::isDigit).take(6) },
-                phone, { phone = it.filter { c -> c.isDigit() || c == '+' }.take(16) }, onNext = { next() })
+            S_FORM -> FormStep(nom, { nom = it }, prenom, { prenom = it }, email, { email = it.trim() }, password, { password = it.take(100) },
+                pin, { pin = it.filter(Char::isDigit).take(6) },
+                phone, { phone = it.filter { c -> c.isDigit() || c == '+' }.take(16) }, onNext = { next() }, onLogin = { step = S_LOGIN })
+
+            S_LOGIN -> LoginStep(onBack = { step = S_FORM }, onDone = onFinished)
 
             S_BT -> PermissionStep(Reqs.BT) { next() }
             S_LOC -> PermissionStep(Reqs.LOC) { next() }
@@ -106,12 +116,9 @@ fun RegisterFlow(onFinished: () -> Unit) {
                     photo = withContext(Dispatchers.IO) { ImageUtil.saveProfilePhoto(ctx, uri) } } },
                 onNext = { next() })
 
-            S_LOADING -> LoadingStep {
-                store.save(
-                    Profile(nom.trim(), prenom.trim(), phone, continent, country, province, city, photo,
-                        ProfileStore.newAtlasId()), pin)
-                onFinished()
-            }
+            S_LOADING -> LoadingStep(
+                run = { withContext(Dispatchers.IO) { finishRegistration(ctx, store, nom, prenom, pin, phone, continent, country, province, city, photo, email, password) } },
+                onOk = { onFinished() }, onBack = { step = S_FORM })
         }
     }
 }
@@ -120,10 +127,12 @@ fun RegisterFlow(onFinished: () -> Unit) {
 @Composable
 private fun FormStep(
     nom: String, onNom: (String) -> Unit, prenom: String, onPrenom: (String) -> Unit,
-    pin: String, onPin: (String) -> Unit, phone: String, onPhone: (String) -> Unit, onNext: () -> Unit
+    email: String, onEmail: (String) -> Unit, password: String, onPassword: (String) -> Unit,
+    pin: String, onPin: (String) -> Unit, phone: String, onPhone: (String) -> Unit, onNext: () -> Unit, onLogin: () -> Unit
 ) {
     val phoneOk = phone.isEmpty() || phone.count { it.isDigit() } >= 8
-    val valid = nom.isNotBlank() && prenom.isNotBlank() && pin.length >= 4 && phoneOk
+    val emailOk = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email.trim())
+    val valid = nom.isNotBlank() && prenom.isNotBlank() && emailOk && password.length >= 6 && pin.length >= 4 && phoneOk
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(36.dp))
@@ -135,14 +144,21 @@ private fun FormStep(
         Spacer(Modifier.height(10.dp))
         LineField(prenom, onPrenom, "Prénom")
         Spacer(Modifier.height(10.dp))
-        LineField(pin, onPin, "Code PIN (4 à 6 chiffres)", KeyboardType.NumberPassword, password = true)
+        LineField(email, onEmail, "Adresse e-mail", KeyboardType.Email, error = email.isNotEmpty() && !emailOk)
+        Spacer(Modifier.height(10.dp))
+        LineField(password, onPassword, "Mot de passe (6 caractères minimum)", KeyboardType.Password, password = true)
+        Spacer(Modifier.height(8.dp))
+        Text("Votre e-mail et votre mot de passe vous permettent de retrouver votre compte, même sur un nouveau téléphone.",
+            color = Atlas.Grey, fontSize = 12.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        LineField(pin, onPin, "Code PIN de ce téléphone (4 à 6 chiffres)", KeyboardType.NumberPassword, password = true)
         Spacer(Modifier.height(10.dp))
         LineField(phone, onPhone, "Numéro de téléphone (facultatif)", KeyboardType.Phone, error = !phoneOk)
-        Spacer(Modifier.height(8.dp))
-        Text("Le numéro permet à vos contacts de vous retrouver et de récupérer votre compte.",
-            color = Atlas.Grey, fontSize = 12.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(28.dp))
-        WhiteButton("Continuer", valid, onNext)
+        WhiteButton("Créer mon compte", valid, onNext)
+        Spacer(Modifier.height(18.dp))
+        Text("J'ai déjà un compte — Se connecter", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clickable { onLogin() }.padding(12.dp))
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -295,21 +311,106 @@ private fun PhotoStep(photo: String?, onPicked: (android.net.Uri) -> Unit, onNex
     }
 }
 
-/* ---------------- Chargement ---------------- */
+/* ---------------- Chargement : création du compte sur le serveur ---------------- */
 @Composable
-private fun LoadingStep(onDone: () -> Unit) {
+private fun LoadingStep(run: suspend () -> String?, onOk: () -> Unit, onBack: () -> Unit) {
     var dots by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        repeat(8) { dots = (it % 3) + 1; delay(300) }
-        onDone()
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        error = null
+        val job = launch { while (true) { dots = (dots % 3) + 1; delay(300) } }
+        val e = run()
+        job.cancel()
+        if (e == null) onOk() else error = e
     }
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         SpinningGlobe(180.dp)
         Spacer(Modifier.height(32.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("Loading", color = Color.White, fontSize = 18.sp)
-            Dots(dots)
+        val e = error
+        if (e == null) Row(verticalAlignment = Alignment.Bottom) { Text("Création du compte", color = Color.White, fontSize = 18.sp); Dots(dots) }
+        else {
+            Text(e, color = Atlas.Alert, fontSize = 15.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(24.dp))
+            WhiteButton("Réessayer", true) { attempt++ }
+            Spacer(Modifier.height(12.dp))
+            Text("Modifier mes informations", color = Color.White, fontSize = 14.sp, modifier = Modifier.clickable { onBack() }.padding(12.dp))
         }
     }
+}
+
+/** Crée le compte : profil local, inscription du téléphone, puis e-mail + mot de passe sur le serveur (Internet requis). */
+private fun finishRegistration(ctx: Context, store: ProfileStore, nom: String, prenom: String, pin: String, phone: String, continent: String, country: String,
+                               province: String, city: String, photo: String?, email: String, password: String): String? {
+    store.save(Profile(nom.trim(), prenom.trim(), phone, continent, country, province, city, photo, ProfileStore.newAtlasId()), pin)
+    Crypto.init(ctx); ChatRepo.init(ctx)
+    ctx.getSharedPreferences("atlas_server", Context.MODE_PRIVATE).edit().putBoolean("registered", false).commit()
+    if (!ServerSync.ensureRegistered(ctx)) { store.clear(); return "Internet est nécessaire pour créer votre compte. Activez vos données mobiles puis réessayez." }
+    val r = Api.signed("POST", "/v1/account/signup", JSONObject().put("email", email.trim().lowercase()).put("password", password))
+    if (!r.ok) { store.clear(); return if (r.code == 409) "Cette adresse e-mail a déjà un compte. Revenez en arrière et touchez « Se connecter »." else "Création du compte impossible pour le moment. Réessayez." }
+    store.email = email.trim().lowercase()
+    return null
+}
+
+/* ---------------- Se connecter avec son e-mail et son mot de passe ---------------- */
+@Composable
+private fun LoginStep(onBack: () -> Unit, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val store = remember { ProfileStore(ctx) }
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf("") }
+    BackHandler(enabled = !busy) { onBack() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(36.dp))
+        SpinningGlobe(96.dp)
+        Spacer(Modifier.height(8.dp))
+        Text("Se connecter", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(28.dp))
+        LineField(email, { email = it.trim(); err = "" }, "Adresse e-mail", KeyboardType.Email)
+        Spacer(Modifier.height(10.dp))
+        LineField(password, { password = it.take(100); err = "" }, "Mot de passe", KeyboardType.Password, password = true)
+        Spacer(Modifier.height(10.dp))
+        LineField(pin, { pin = it.filter(Char::isDigit).take(6) }, "Nouveau code PIN de ce téléphone (4 à 6 chiffres)", KeyboardType.NumberPassword, password = true)
+        if (err.isNotEmpty()) Text(err, color = Atlas.Alert, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+        Spacer(Modifier.height(24.dp))
+        WhiteButton(if (busy) "Connexion…" else "Se connecter", !busy && email.contains("@") && password.length >= 6 && pin.length >= 4) {
+            busy = true; err = ""
+            scope.launch {
+                val e = withContext(Dispatchers.IO) { loginWith(ctx, store, email, password, pin) }
+                busy = false
+                if (e == null) onDone() else err = e
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Créer un compte", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(enabled = !busy) { onBack() }.padding(12.dp))
+    }
+}
+
+/** Retrouve son compte : profil, photo, publications, abonnés, groupes et accès VPN reviennent sur ce téléphone. */
+private fun loginWith(ctx: Context, store: ProfileStore, email: String, password: String, pin: String): String? {
+    val id = ProfileStore.newAtlasId()
+    store.save(Profile("", "", "", "", "", "", "", null, id), pin)
+    Crypto.init(ctx); ChatRepo.init(ctx)
+    ctx.getSharedPreferences("atlas_server", Context.MODE_PRIVATE).edit().putBoolean("registered", false).commit()
+    if (!ServerSync.ensureRegistered(ctx)) { store.clear(); return "Internet est nécessaire pour vous connecter. Activez vos données mobiles puis réessayez." }
+    val r = Api.signed("POST", "/v1/account/login", JSONObject().put("email", email.trim().lowercase()).put("password", password))
+    if (!r.ok) {
+        store.clear()
+        return when (r.code) { 401 -> "E-mail ou mot de passe incorrect."; 429 -> "Trop d'essais. Réessayez dans 10 minutes."; else -> "Connexion impossible. Vérifiez Internet puis réessayez." }
+    }
+    val p = r.json?.optJSONObject("profile") ?: run { store.clear(); return "Réponse illisible du serveur. Réessayez." }
+    var photo: String? = null
+    val pf = p.optString("photo", "")
+    if (pf.isNotEmpty() && pf != "null") { val d = File(ctx.filesDir, "profile.jpg"); if (Api.download("/media/$pf", d)) photo = d.absolutePath }
+    store.save(Profile(p.optString("nom"), p.optString("prenom"), p.optString("phone"), p.optString("continent"), p.optString("country"),
+        p.optString("province"), p.optString("city"), photo, id), pin)
+    store.email = p.optString("email"); store.bio = p.optString("bio")
+    FeedRepo.init(ctx)
+    r.json?.optJSONArray("follows")?.let { a -> FeedRepo.setFollowing((0 until a.length()).map { a.getString(it) }.toSet()) }
+    runCatching { com.atlasglobe.app.connect.AtlasConnectManager.refresh(ctx) }       // le VPN reprend le compte
+    return null
 }

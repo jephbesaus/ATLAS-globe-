@@ -122,6 +122,11 @@ object NotificationHelper {
         NotifStore.init(c); NotifStore.add("post", title, text)
         show(c, "posts", System.nanoTime().toInt(), title, text, "notifications")
     }
+    /** Événement du réseau social (publication, story, vidéo, j'aime, abonné…) : entre dans la cloche avec sa destination et s'affiche tout de suite. */
+    fun event(c: Context, type: String, title: String, text: String, ref: String) {
+        NotifStore.init(c); NotifStore.add(type, title, text, ref)
+        show(c, "posts", System.nanoTime().toInt(), title, text, "ref:$ref")
+    }
     fun connectivity(c: Context, title: String, text: String) {
         NotifStore.init(c); NotifStore.add("connect", title, text)
         show(c, "connect", System.nanoTime().toInt(), title, text, "connectivity")
