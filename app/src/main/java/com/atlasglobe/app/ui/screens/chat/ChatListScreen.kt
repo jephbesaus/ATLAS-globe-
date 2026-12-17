@@ -46,7 +46,7 @@ fun ChatListScreen(onOpen: (String) -> Unit, onContacts: () -> Unit, onNewGroup:
             Text("Groupe", color = Color.White, fontSize = 14.sp, modifier = Modifier.clickable { onNewGroup() }.padding(8.dp))
             Text("Contacts", color = Color.White, fontSize = 14.sp, modifier = Modifier.clickable { onContacts() }.padding(8.dp))
         }
-        HorizontalDivider(color = Atlas.Line)
+        Divider(color = Atlas.Line)
         if (convs.isEmpty()) Column(Modifier.fillMaxSize().padding(36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text("Aucune discussion", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
@@ -73,7 +73,7 @@ fun ChatListScreen(onOpen: (String) -> Unit, onContacts: () -> Unit, onNewGroup:
                             Text("$un", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
-                HorizontalDivider(color = Atlas.Line)
+                Divider(color = Atlas.Line)
             }
         }
     }
@@ -113,7 +113,7 @@ fun ContactsScreen(onOpen: (String) -> Unit) {
             Row(Modifier.fillMaxWidth().clickable { onOpen(c.id) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(c.name, null, 44.dp); Spacer(Modifier.width(14.dp))
                 Column { Text(c.name, color = Color.White, fontSize = 16.sp); Text(c.id, color = Atlas.Grey, fontSize = 12.sp) } }
-            HorizontalDivider(color = Atlas.Line)
+            Divider(color = Atlas.Line)
         }
         item { if (showQr) MyQrDialog { showQr = false } }
         item { Text("Retrouver vos contacts du téléphone par leur numéro sera disponible avec le serveur. Sans Internet, ajoutez par ID ou par QR de proximité.",

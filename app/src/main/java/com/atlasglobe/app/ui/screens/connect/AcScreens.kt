@@ -49,7 +49,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
@@ -145,7 +145,7 @@ private fun MenuRow(icon: ImageVector, title: String, sub: String, onClick: () -
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp)); Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) { Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text(sub, color = Atlas.Grey, fontSize = 12.sp) }
     }
-    HorizontalDivider(color = Atlas.Line)
+    Divider(color = Atlas.Line)
 }
 
 @Composable
@@ -179,7 +179,7 @@ private fun CountryRow(iso: String, count: Int, selected: Boolean, onClick: () -
         }
         if (selected) Icon(Icons.Filled.Check, null, tint = AcGreen)
     }
-    HorizontalDivider(color = Atlas.Line)
+    Divider(color = Atlas.Line)
 }
 
 // ============================================================ écran d'accueil : le bouton power
@@ -377,7 +377,7 @@ internal fun SpeedPage(onBack: () -> Unit) {
                 Text(label, color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 if (m.limitMbps == v) Icon(Icons.Filled.Check, null, tint = AcGreen)
             }
-            HorizontalDivider(color = Atlas.Line)
+            Divider(color = Atlas.Line)
         }
     }
 }
@@ -498,7 +498,7 @@ private fun NetDashboard(st: com.atlasglobe.app.connect.NetState) {
                     modifier = Modifier.weight(1f).clickable { tab = i; msg = "" }.padding(12.dp))
             }
         }
-        HorizontalDivider(color = Atlas.Line)
+        Divider(color = Atlas.Line)
         if (msg.isNotEmpty()) Text(msg, color = Atlas.Alert, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         if (tab == 0) NetServers(st, onError = { msg = it }) else NetClients(st, ctx) { act(it) }
     }
@@ -548,7 +548,7 @@ private fun NetServers(st: com.atlasglobe.app.connect.NetState, onError: (String
                     TextButton({ scope.launch { val e = withContext(Dispatchers.IO) { AcNet.deleteServer(s.id) }; if (e != null) onError(e) } }) { Text("Supprimer", color = Atlas.Alert) }
                 }
             }
-            HorizontalDivider(color = Atlas.Line)
+            Divider(color = Atlas.Line)
         }
     }
 }
@@ -581,7 +581,7 @@ private fun NetClients(st: com.atlasglobe.app.connect.NetState, ctx: Context, ac
                     TextButton({ act { AcNet.deleteClient(c.id) } }) { Text("Supprimer", color = Atlas.Alert) }
                 }
             }
-            HorizontalDivider(color = Atlas.Line)
+            Divider(color = Atlas.Line)
         }
     }
     if (created.isNotEmpty()) AlertDialog(onDismissRequest = { created = "" }, containerColor = Atlas.Card, title = { Text("Client créé", color = Color.White) },

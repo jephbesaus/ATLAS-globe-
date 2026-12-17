@@ -99,7 +99,7 @@ fun GroupInfoScreen(gid: String, onLeft: () -> Unit) {
                 if (admin) Text("Modifier le nom et la description", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 12.dp).clickable { editing = true }.padding(8.dp))
             }
-            HorizontalDivider(color = Atlas.Line)
+            Divider(color = Atlas.Line)
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Conversation verrouillée", color = Color.White, fontSize = 16.sp)
@@ -107,8 +107,8 @@ fun GroupInfoScreen(gid: String, onLeft: () -> Unit) {
                 Switch(g.locked, { if (admin) ChatRepo.changeLocked(gid, it) }, enabled = admin,
                     colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = Color.White, uncheckedThumbColor = Atlas.Grey, uncheckedTrackColor = Atlas.Card, uncheckedBorderColor = Atlas.Grey))
             }
-            HorizontalDivider(color = Atlas.Line)
-            if (admin) { Text("Ajouter des membres", color = Color.White, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clickable { adding = true }.padding(20.dp)); HorizontalDivider(color = Atlas.Line) }
+            Divider(color = Atlas.Line)
+            if (admin) { Text("Ajouter des membres", color = Color.White, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clickable { adding = true }.padding(20.dp)); Divider(color = Atlas.Line) }
             Text("Membres", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
         }
         items(members, key = { it }) { u ->
@@ -121,7 +121,7 @@ fun GroupInfoScreen(gid: String, onLeft: () -> Unit) {
                 if (ChatRepo.isAdmin(g, u)) Text(if (u == g.creator) "Créateur" else "Admin", color = Color.White, fontSize = 11.sp,
                     modifier = Modifier.border(1.dp, Atlas.Grey, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
             }
-            HorizontalDivider(color = Atlas.Line)
+            Divider(color = Atlas.Line)
         }
         if (admin && g.banned.isNotEmpty()) {
             item { Text("Bannis", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(20.dp)) }
@@ -129,7 +129,7 @@ fun GroupInfoScreen(gid: String, onLeft: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(ChatRepo.nameOf(u), color = Color.White, modifier = Modifier.weight(1f))
                     Text("Autoriser à nouveau", color = Color.White, fontSize = 13.sp, modifier = Modifier.clickable { ChatRepo.unban(gid, u) }) }
-                HorizontalDivider(color = Atlas.Line) }
+                Divider(color = Atlas.Line) }
         }
         if (inGroup) item { Text("Quitter le groupe", color = Atlas.Alert, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clickable { confirmLeave = true }.padding(20.dp)) }
         item { Spacer(Modifier.height(24.dp)) }

@@ -120,7 +120,7 @@ private fun HomeStage(onSearch: () -> Unit) {
                     Column(Modifier.weight(1f)) { Text("${Tariffs.find(o.planId)?.label ?: o.planId} · ${o.resellerName}", color = Color.White, fontSize = 14.sp)
                         Text(statusLabel(o.status), color = if (o.status == "refused") Atlas.Alert else Atlas.Grey, fontSize = 12.sp) }
                     Text(Tariffs.fc(o.amountFc), color = Color.White, fontSize = 14.sp) }
-                HorizontalDivider(color = Atlas.Line)
+                Divider(color = Atlas.Line)
             }
         }
     }
@@ -164,7 +164,7 @@ private fun ResultsStage(onPick: (Offer) -> Unit, onRetry: () -> Unit) {
                         1 -> "Distance moyenne : rapprochez-vous pour une meilleure vitesse."; else -> "Un peu loin : la vitesse risque d'être faible." },
                         color = Atlas.Grey, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                 }
-                HorizontalDivider(color = Atlas.Line)
+                Divider(color = Atlas.Line)
             }
         }
     }
@@ -195,7 +195,7 @@ private fun DetailStage(o: Offer, onOpenChat: (String) -> Unit) {
                         Text("Rester connecté ${if (p.kind == "time") "pendant " else ": "}${p.label}", color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
                         Text(Tariffs.fc(p.priceFc), color = Color.White, fontWeight = FontWeight.SemiBold) }
                     if (on) Text(p.note, color = Atlas.Grey, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp)) }
-                HorizontalDivider(color = Atlas.Line)
+                Divider(color = Atlas.Line)
             }
         }
         Column(Modifier.padding(16.dp).navigationBarsPadding()) {

@@ -54,7 +54,7 @@ fun NotificationsScreen(onOpen: (String) -> Unit = {}) {
                     }
                     thumb?.let { Image(it.asImageBitmap(), null, Modifier.padding(start = 10.dp).size(56.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop) }
                 }
-                HorizontalDivider(color = Atlas.Line)
+                Divider(color = Atlas.Line)
             }
         }
     }

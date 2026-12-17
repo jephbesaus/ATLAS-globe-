@@ -105,7 +105,7 @@ fun PostCard(post: Post, myId: String, following: Boolean, onOpenVideo: () -> Un
             Icon(if (post.saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Enregistrer",
                 tint = Color.White, modifier = Modifier.size(26.dp).clickable { FeedRepo.toggleSave(post.id) })
         }
-        HorizontalDivider(color = Atlas.Line, modifier = Modifier.padding(top = 8.dp))
+        Divider(color = Atlas.Line, modifier = Modifier.padding(top = 8.dp))
     }
 
     if (confirmDelete) AlertDialog(

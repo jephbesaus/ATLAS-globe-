@@ -56,7 +56,7 @@ fun WhiteButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
 fun ListRow(text: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable { onClick() }) {
         Text(text, color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
-        HorizontalDivider(color = Atlas.Line)
+        Divider(color = Atlas.Line)
     }
 }
 

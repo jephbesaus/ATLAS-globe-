@@ -139,7 +139,7 @@ fun ResellerHome() {
                 Column(Modifier.weight(1f)) { Text(ChatRepo.nameOf(c.user), color = Color.White, fontSize = 15.sp)
                     Text("Reste ${clock(c.remainingMs)}", color = Atlas.Grey, fontSize = 12.sp) }
                 Text("%.1f Mo".format(c.usedBytes / 1e6), color = Color.White, fontSize = 13.sp) }
-            HorizontalDivider(color = Atlas.Line)
+            Divider(color = Atlas.Line)
         }
         item { Spacer(Modifier.height(30.dp)) }
     }

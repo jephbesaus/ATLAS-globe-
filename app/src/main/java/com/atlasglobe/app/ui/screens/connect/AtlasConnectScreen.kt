@@ -153,7 +153,7 @@ private fun TariffStage(list: List<AcTariff>, balance: Int, onOpenChat: (String)
             Row(Modifier.fillMaxWidth().clickable { confirm = t }.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text(t.label, color = Color.White, fontSize = 17.sp); Text("${t.days} jour(s) de connexion", color = Atlas.Grey, fontSize = 12.sp) }
                 Text(fc(t.price), color = Color.White, fontWeight = FontWeight.SemiBold) }
-            HorizontalDivider(color = Atlas.Line) } }
+            Divider(color = Atlas.Line) } }
         Spacer(Modifier.weight(1f))
         Column(Modifier.padding(20.dp).navigationBarsPadding()) { WhiteButton("Recharger mon solde", true) { AtlasConfig.install(ctx); onOpenChat(AtlasConfig.ASSISTANT_ID) } }
     }

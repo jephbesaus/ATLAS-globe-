@@ -64,7 +64,7 @@ import java.util.UUID
 @Composable private fun Item(title: String, sub: String = "", color: Color = Color.White, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable { onClick() }) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) { Text(title, color = color, fontSize = 16.sp); if (sub.isNotEmpty()) Text(sub, color = Atlas.Grey, fontSize = 12.sp) }
-        HorizontalDivider(color = Atlas.Line) }
+        Divider(color = Atlas.Line) }
 }
 @Composable private fun Toggle(title: String, sub: String, on: Boolean, enabled: Boolean = true, set: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
@@ -72,7 +72,7 @@ import java.util.UUID
             Column(Modifier.weight(1f)) { Text(title, color = Color.White, fontSize = 16.sp); if (sub.isNotEmpty()) Text(sub, color = Atlas.Grey, fontSize = 12.sp) }
             Switch(on, set, enabled = enabled, colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = Color.White,
                 uncheckedThumbColor = Atlas.Grey, uncheckedTrackColor = Atlas.Card, uncheckedBorderColor = Atlas.Grey)) }
-        HorizontalDivider(color = Atlas.Line) }
+        Divider(color = Atlas.Line) }
 }
 @Composable private fun Body(content: @Composable ColumnScope.() -> Unit) =
     LazyColumn(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding()) { item { Column { content(); Spacer(Modifier.height(30.dp)) } } }
@@ -118,7 +118,7 @@ private fun Home(store: ProfileStore, go: (String) -> Unit, onOpenReseller: () -
                     if (SettingsStore.certLevel > 0) { Spacer(Modifier.width(6.dp)); Icon(Icons.Filled.Verified, "Certifié", tint = Color.White, modifier = Modifier.size(18.dp)) } }
                 Text(me?.atlasId ?: "", color = Atlas.Grey, fontSize = 12.sp)
                 if (SettingsStore.certLevel > 0) Text("Certifié ${Certification.names[SettingsStore.certLevel]}", color = Atlas.Grey, fontSize = 12.sp) } }
-        HorizontalDivider(color = Atlas.Line)
+        Divider(color = Atlas.Line)
         Group("COMPTE")
         Item("Profil", "Nom, photo, bio, confirmer le numéro et l'e-mail") { go("profile") }
         Item("Certification du compte", "Standard, Premium, Pro") { go("cert") }
@@ -235,7 +235,7 @@ private fun MeshPage() {
                     Text(when (m) { MeshMode.ACTIVE -> "Journée, avenue dense : messages plus rapides, plus de batterie"; MeshMode.BALANCED -> "Recommandé"
                         MeshMode.ECONOMY -> "Peu de batterie : recherche lente" }, color = Atlas.Grey, fontSize = 12.sp) }
                 if (MeshPolicy.chosen == m) Icon(Icons.Filled.Check, null, tint = Color.White) }
-            HorizontalDivider(color = Atlas.Line) } }
+            Divider(color = Atlas.Line) } }
         Group("ÉTAT")
         Item("Mode appliqué", MeshPolicy.effective.label + if (MeshPolicy.effective != MeshPolicy.chosen) " (ajusté : batterie, chaleur ou nuit)" else "") {}
         Item("Appareils Atlas à proximité", "${MeshStats.nearby}") {}
@@ -283,10 +283,10 @@ private fun ChatsPage() {
         Group("LANGUE")
         Row(Modifier.fillMaxWidth().clickable { com.atlasglobe.app.ui.components.Lang.set(ctx, "fr") }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Français", color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f)); if (com.atlasglobe.app.ui.components.Lang.code == "fr") Icon(Icons.Filled.Check, null, tint = Color.White) }
-        HorizontalDivider(color = Atlas.Line)
+        Divider(color = Atlas.Line)
         Row(Modifier.fillMaxWidth().clickable { com.atlasglobe.app.ui.components.Lang.set(ctx, "sw") }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Kiswahili", color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f)); if (com.atlasglobe.app.ui.components.Lang.code == "sw") Icon(Icons.Filled.Check, null, tint = Color.White) }
-        HorizontalDivider(color = Atlas.Line)
+        Divider(color = Atlas.Line)
     }
 }
 
@@ -442,7 +442,7 @@ private fun HelpPage() = Body {
         "Comment devenir revendeur ?" to "Contactez l'équipe Atlas. Votre compte doit être approuvé avant que l'espace Revendeur Wi-Fi apparaisse.",
         "Mon téléphone chauffe ou se vide vite" to "Passez le mesh en mode Économie dans Paramètres > Mesh. Atlas ralentit aussi tout seul quand le téléphone chauffe.").forEach { (q, a) ->
         Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) { Text(q, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text(a, color = Atlas.Grey, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp)) }
-        HorizontalDivider(color = Atlas.Line) }
+        Divider(color = Atlas.Line) }
 }
 
 @Composable private fun H(t: String) = Text(t, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 8.dp))
@@ -551,7 +551,7 @@ private fun WalletPage() {
             }
             Icon(Icons.Filled.ContentCopy, "Copier", tint = Atlas.Grey)
         }
-        HorizontalDivider(color = Atlas.Line)
+        Divider(color = Atlas.Line)
         Text("Envoyez le montant souhaité à ce numéro, puis indiquez ci-dessous combien vous avez envoyé et l'identifiant de la transaction reçu par SMS.",
             color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
         OutlinedTextField(value = amount, onValueChange = { amount = it.filter { c -> c.isDigit() } }, label = { Text("Montant envoyé (FC)") },

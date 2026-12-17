@@ -135,7 +135,7 @@ fun ChatScreen(conv: String, onGroupInfo: () -> Unit) {
                 }
             }
         }
-        HorizontalDivider(color = Atlas.Line)
+        Divider(color = Atlas.Line)
 
         // Messages (les plus récents en bas)
         val bgId = com.atlasglobe.app.settings.SettingsStore.chatBg

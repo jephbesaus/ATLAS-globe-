@@ -90,7 +90,7 @@ fun ProfileScreen(userId: String, me: Profile, onOpenPost: (String) -> Unit, onO
                     }
                 }
             }
-            HorizontalDivider(color = Atlas.Line)
+            Divider(color = Atlas.Line)
         }
         if (posts.isEmpty()) item { Text(if (info == null) "Chargement…" else "Aucune publication pour le moment", color = Atlas.Grey, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(40.dp)) }
