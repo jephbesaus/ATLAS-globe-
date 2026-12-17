@@ -1,4 +1,6 @@
 package com.atlasglobe.app.ui.screens.home
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.draw.clip
 
 import android.net.Uri
 import android.view.Gravity
@@ -114,7 +116,7 @@ private fun NewsTab(query: String, onQuery: (String) -> Unit, onBack: () -> Unit
         }
         LazyRowSearch(query, onQuery)
         androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
-            androidx.compose.foundation.lazy.items(posts, key = { it.id }) { p ->
+            items(posts, key = { it.id }) { p ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(if (p.text.isNotBlank()) p.text else p.authorName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 3)
@@ -154,7 +156,7 @@ private fun OriginalsTab(onBack: () -> Unit) {
         }
         if (list.isEmpty()) Text("Rien de publié pour le moment.", color = Atlas.Grey, fontSize = 14.sp, modifier = Modifier.padding(30.dp))
         androidx.compose.foundation.lazy.LazyColumn {
-            androidx.compose.foundation.lazy.items(list, key = { it.id }) { s ->
+            items(list, key = { it.id }) { s ->
                 Row(Modifier.fillMaxWidth().clickable { open = s.id }.padding(16.dp)) {
                     val bmp by rememberLocalBitmap(remoteMediaPath(s.poster), 160)
                     Box(Modifier.size(width = 84.dp, height = 110.dp).clip(RoundedCornerShape(8.dp)).background(Atlas.Card)) {
@@ -188,7 +190,7 @@ private fun OriginalsDetail(seriesId: Int, onBack: () -> Unit) {
         series?.let { s -> Text(s.bio, color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
         Spacer(Modifier.height(10.dp))
         androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
-            androidx.compose.foundation.lazy.items(episodes, key = { it.id }) { ep ->
+            items(episodes, key = { it.id }) { ep ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = ep.media != null) { playing = ep }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(12.dp))

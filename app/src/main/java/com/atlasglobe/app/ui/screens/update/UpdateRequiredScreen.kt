@@ -1,4 +1,5 @@
 package com.atlasglobe.app.ui.screens.update
+import androidx.compose.foundation.background
 
 import android.content.Intent
 import android.net.Uri

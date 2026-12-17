@@ -1,4 +1,6 @@
 package com.atlasglobe.app.ui.screens.home
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.verticalScroll
 
 import android.app.DownloadManager
 import android.content.Context
