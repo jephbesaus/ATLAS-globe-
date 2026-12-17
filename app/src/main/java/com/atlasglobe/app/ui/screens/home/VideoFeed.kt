@@ -1,5 +1,6 @@
 package com.atlasglobe.app.ui.screens.home
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.ui.draw.clip
 
 import android.net.Uri
@@ -200,7 +201,7 @@ private fun OriginalsDetail(seriesId: Int, onBack: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2), modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            androidx.compose.foundation.lazy.grid.items(episodes, key = { it.id }) { ep ->
+            gridItems(episodes, key = { it.id }) { ep ->
                 Column(Modifier.clickable(enabled = ep.media != null) { playing = ep }) {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Atlas.Card)) {
                         val bmp by rememberLocalBitmap(remoteMediaPath(ep.thumb ?: series?.poster), 300)
