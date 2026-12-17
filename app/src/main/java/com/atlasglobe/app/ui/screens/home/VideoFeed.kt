@@ -51,6 +51,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.draw.graphicsLayer
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -117,14 +121,19 @@ private fun NewsTab(query: String, onQuery: (String) -> Unit, onBack: () -> Unit
         LazyRowSearch(query, onQuery)
         androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
             items(posts, key = { it.id }) { p ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (p.text.isNotBlank()) p.text else p.authorName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 3)
-                        Spacer(Modifier.height(6.dp))
-                        Text(p.authorName + " · " + timeAgo(p.createdAt), color = Atlas.Grey, fontSize = 11.sp)
+                var expanded by remember(p.id) { mutableStateOf(false) }
+                Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (p.text.isNotBlank()) p.text else p.authorName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = if (expanded) Int.MAX_VALUE else 3)
+                            Spacer(Modifier.height(6.dp))
+                            Text(p.authorName + " · " + timeAgo(p.createdAt), color = Atlas.Grey, fontSize = 11.sp)
+                        }
+                        val thumb by rememberLocalBitmap(p.mediaPath, 200)
+                        thumb?.let { Image(it.asImageBitmap(), null, Modifier.padding(start = 10.dp).size(78.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
                     }
-                    val thumb by rememberLocalBitmap(p.mediaPath, 200)
-                    thumb?.let { Image(it.asImageBitmap(), null, Modifier.padding(start = 10.dp).size(78.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
+                    if (p.text.length > 120) Text(if (expanded) "Voir moins" else "Voir plus", color = Atlas.Grey, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                 }
                 Divider(color = Atlas.Line)
             }
@@ -141,7 +150,7 @@ private fun NewsTab(query: String, onQuery: (String) -> Unit, onBack: () -> Unit
 
 // ============================================================ Atlas Originals : séries publiées uniquement depuis le panel admin
 private data class OrigSeries(val id: Int, val title: String, val bio: String, val poster: String?, val price: Double, val currency: String, val episodes: Int)
-private data class OrigEpisode(val id: Int, val idx: Int, val label: String, val media: String?)
+private data class OrigEpisode(val id: Int, val idx: Int, val label: String, val media: String?, val duration: Double, val thumb: String?)
 
 @Composable
 private fun OriginalsTab(onBack: () -> Unit) {
@@ -157,15 +166,15 @@ private fun OriginalsTab(onBack: () -> Unit) {
         if (list.isEmpty()) Text("Rien de publié pour le moment.", color = Atlas.Grey, fontSize = 14.sp, modifier = Modifier.padding(30.dp))
         androidx.compose.foundation.lazy.LazyColumn {
             items(list, key = { it.id }) { s ->
-                Row(Modifier.fillMaxWidth().clickable { open = s.id }.padding(16.dp)) {
-                    val bmp by rememberLocalBitmap(remoteMediaPath(s.poster), 160)
-                    Box(Modifier.size(width = 84.dp, height = 110.dp).clip(RoundedCornerShape(8.dp)).background(Atlas.Card)) {
-                        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    }
-                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Row(Modifier.fillMaxWidth().clickable { open = s.id }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.padding(end = 14.dp).weight(1f)) {
                         Text(s.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Text(s.bio, color = Atlas.Grey, fontSize = 12.sp, maxLines = 3, modifier = Modifier.padding(top = 4.dp))
                         Text(s.episodes.toString() + " épisode(s) · Téléchargement " + "%.0f".format(s.price) + " " + s.currency, color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    val bmp by rememberLocalBitmap(remoteMediaPath(s.poster), 160)
+                    Box(Modifier.size(width = 100.dp, height = 130.dp).clip(RoundedCornerShape(10.dp)).background(Atlas.Card)) {
+                        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     }
                 }
                 Divider(color = Atlas.Line)
@@ -189,16 +198,24 @@ private fun OriginalsDetail(seriesId: Int, onBack: () -> Unit) {
         }
         series?.let { s -> Text(s.bio, color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
         Spacer(Modifier.height(10.dp))
-        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2), modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             items(episodes, key = { it.id }) { ep ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = ep.media != null) { playing = ep }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text(ep.label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Icon(if (unlocked) Icons.Filled.Download else Icons.Filled.Lock, "Télécharger", tint = if (unlocked) AcGreenOriginals else Atlas.Grey,
-                        modifier = Modifier.size(20.dp).clickable { if (unlocked) downloadEpisode(ctx, ep) })
+                Column(Modifier.clickable(enabled = ep.media != null) { playing = ep }) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Atlas.Card)) {
+                        val bmp by rememberLocalBitmap(remoteMediaPath(ep.thumb ?: series?.poster), 300)
+                        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        Box(Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                            Icon(if (unlocked) Icons.Filled.PlayArrow else Icons.Filled.Lock, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        if (ep.duration > 0) Text(fmtDur(ep.duration), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xAA000000)).padding(horizontal = 4.dp, vertical = 1.dp))
+                    }
+                    Column(Modifier.padding(top = 6.dp)) {
+                        Text(ep.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                        Text("Atlas Globe", color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+                    }
                 }
-                Divider(color = Atlas.Line)
             }
         }
         if (!unlocked) series?.let { s ->
@@ -211,14 +228,36 @@ private fun OriginalsDetail(seriesId: Int, onBack: () -> Unit) {
     }
     playing?.media?.let { m -> OriginalsPlayer(remoteMediaPath(m) ?: return@let) { playing = null } }
 }
+private fun fmtDur(d: Double): String { val s = d.toInt(); return "%d:%02d".format(s / 60, s % 60) }
 private val AcGreenOriginals = com.atlasglobe.app.ui.screens.connect.AcGreen
 
 @Composable
-private fun OriginalsPlayer(path: String, onClose: () -> Unit) {
+private fun EndOfVideoCard(authorName: String) {
+    val rot by rememberInfiniteTransition(label = "wm").animateFloat(0f, 360f,
+        animationSpec = infiniteRepeatable(androidx.compose.animation.core.tween(3000, easing = androidx.compose.animation.core.LinearEasing)), label = "wm")
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Vidéo produite par", color = Color.White, fontSize = 13.sp)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Filled.Public, null, tint = Color.White, modifier = Modifier.size(22.dp).graphicsLayer { rotationY = rot })
+            }
+            Text("ATLAS GLOBE", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 2.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(authorName, color = Atlas.Grey, fontSize = 13.sp)
+        }
+    }
+}
+
+
+@Composable
+private fun OriginalsPlayer(path: String, authorName: String = "Atlas Globe", onClose: () -> Unit) {
+    var ended by remember { mutableStateOf(false) }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
-                val v = VideoView(c); v.setVideoURI(Uri.fromFile(File(path))); v.setOnPreparedListener { it.start() }; v
+            if (ended) EndOfVideoCard(authorName) else AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
+                val v = VideoView(c); v.setVideoURI(Uri.fromFile(File(path))); v.setOnPreparedListener { it.start() }
+                v.setOnCompletionListener { ended = true }; v
             })
             Icon(Icons.Filled.Close, "Fermer", tint = Color.White, modifier = Modifier.statusBarsPadding().padding(16.dp).size(28.dp).clickable { onClose() })
         }
@@ -248,7 +287,8 @@ private fun fetchOriginalsDetail(id: Int): Triple<OrigSeries?, Boolean, List<Ori
     val series = OrigSeries(s.getInt("id"), s.getString("title"), s.optString("bio"), s.optString("poster").takeIf { it.isNotEmpty() && it != "null" }, s.optDouble("price", 0.0), s.optString("currency"), 0)
     val eps = o.optJSONArray("episodes") ?: org.json.JSONArray()
     val list = (0 until eps.length()).map { i -> val e = eps.getJSONObject(i)
-        OrigEpisode(e.getInt("id"), e.optInt("idx"), e.getString("label"), e.optString("media").takeIf { it.isNotEmpty() && it != "null" }) }
+        OrigEpisode(e.getInt("id"), e.optInt("idx"), e.getString("label"), e.optString("media").takeIf { it.isNotEmpty() && it != "null" },
+            e.optDouble("duration", 0.0), e.optString("thumb").takeIf { it.isNotEmpty() && it != "null" }) }
     return Triple(series, s.optBoolean("unlocked"), list)
 }
 
@@ -260,18 +300,21 @@ private fun VideoPage(p: Post, active: Boolean, myId: String, onOpenProfile: (St
     val wantPlay by rememberUpdatedState(active && !paused)
     LaunchedEffect(wantPlay, view) { val v = view; if (v != null) { if (wantPlay) v.start() else v.pause() } }
     val following = p.authorId in FeedRepo.following
+    var ended by remember(p.id) { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Color.Black).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { paused = !paused }) {
-        if (uri != null) AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
+        if (ended) EndOfVideoCard(p.authorName)
+        else if (uri != null) AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
             FrameLayout(c).apply {
                 val v = VideoView(c)
                 addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER))
                 v.setVideoURI(uri)
-                v.setOnPreparedListener { mp -> mp.isLooping = true; if (wantPlay) v.start() }
+                v.setOnPreparedListener { mp -> mp.isLooping = false; if (wantPlay) v.start() }
+                v.setOnCompletionListener { ended = true }
                 view = v
             }
         })
-        if (paused) Icon(Icons.Filled.PlayArrow, "Lecture", tint = Color(0xCCFFFFFF), modifier = Modifier.align(Alignment.Center).size(84.dp))
+        if (paused && !ended) Icon(Icons.Filled.PlayArrow, "Lecture", tint = Color(0xCCFFFFFF), modifier = Modifier.align(Alignment.Center).size(84.dp))
 
         // Colonne de droite : auteur, j'aime, enregistrer, télécharger
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 70.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {

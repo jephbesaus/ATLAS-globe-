@@ -217,10 +217,10 @@ private fun CommentsDialog(postId: String, onDismiss: () -> Unit) {
         val a = r.json?.optJSONArray("comments"); list = if (a == null) emptyList() else (0 until a.length()).map { i -> val o = a.getJSONObject(i); o.optString("author_name") to o.optString("text") } } }
     LaunchedEffect(Unit) { load() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(Atlas.Card).padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.8f).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(Atlas.Card).padding(16.dp)) {
             Text("Commentaires", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Spacer(Modifier.height(10.dp))
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            Column(Modifier.weight(1f, fill = false).heightIn(min = 240.dp, max = 560.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 if (list.isEmpty()) Text("Aucun commentaire pour le moment.", color = Atlas.Grey, fontSize = 13.sp)
                 list.forEach { (name, txt) ->
                     Column(Modifier.padding(vertical = 6.dp)) {
