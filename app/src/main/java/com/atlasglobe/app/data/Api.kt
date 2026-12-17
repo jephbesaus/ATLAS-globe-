@@ -35,8 +35,10 @@ object Api {
     }
 
     /** Envoi d'un fichier (vidéo) signé : ECDSA( id|ts|POST|chemin|sha256(fichier) ). */
-    fun upload(path: String, file: File): Boolean {
-        if (!configured()) return false
+    fun upload(path: String, file: File): Boolean = uploadCode(path, file) in 200..299
+
+    fun uploadCode(path: String, file: File): Int {
+        if (!configured()) return 0
         return try {
             val md = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { i -> val b = ByteArray(65536); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
@@ -47,14 +49,14 @@ object Api {
             c.requestMethod = "POST"; c.doOutput = true; c.setFixedLengthStreamingMode(file.length()); c.connectTimeout = 15000; c.readTimeout = 90000
             c.setRequestProperty("X-Atlas-Id", id); c.setRequestProperty("X-Atlas-Ts", ts.toString()); c.setRequestProperty("X-Atlas-Sig", sig); c.setRequestProperty("Content-Type", "video/mp4")
             c.outputStream.use { o -> file.inputStream().use { it.copyTo(o) } }
-            c.responseCode in 200..299
-        } catch (e: Exception) { false }
+            c.responseCode
+        } catch (e: Exception) { 0 }
     }
 
     fun post(path: String, body: JSONObject): JSONObject? = signed("POST", path, body).takeIf { it.ok }?.json
 
     fun download(path: String, dest: File): Boolean = try {
         val c = URL(SERVER_URL + path).openConnection() as HttpURLConnection; c.connectTimeout = 10000; c.readTimeout = 20000
-        if (c.responseCode != 200) false else { dest.parentFile?.mkdirs(); c.inputStream.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }; true }
+        if (c.responseCode != 200) false else { dest.parentFile?.mkdirs(); val tmp = File(dest.path + ".part"); val len = c.contentLengthLong; c.inputStream.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }; if (len > 0 && tmp.length() != len) { tmp.delete(); false } else { dest.delete(); tmp.renameTo(dest) } }
     } catch (e: Exception) { false }
 }

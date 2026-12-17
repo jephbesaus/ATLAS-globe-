@@ -80,7 +80,7 @@ object ServerSync {
         return true
     }
 
-    private fun cycle() {
+    @Synchronized private fun cycle() {
         MeshRouter.init(app); FeedRepo.init(app); AccountState.init(app)
         if (!registered() && !register()) return
         // 1. paquets mesh <-> serveur
@@ -96,7 +96,16 @@ object ServerSync {
             val b = JSONObject().put("id", p.id).put("kind", p.kind).put("text", p.text)
             if (p.kind == "video") {                                           // la vidéo part en deux temps : fiche, puis fichier
                 val vf = p.mediaPath?.let { File(it) }
-                if (vf != null && vf.exists() && Api.post("/v1/posts", b) != null && Api.upload("/v1/video/${p.id}", vf)) FeedRepo.markSynced(p.id)
+                if (vf == null || !vf.exists()) return@forEach
+                val vsp = app.getSharedPreferences("atlas_video_tries", Context.MODE_PRIVATE)
+                val tries = vsp.getInt(p.id, 0)
+                if (tries >= 3) return@forEach
+                if (tries > 0 && System.currentTimeMillis() - vsp.getLong(p.id + "_t", 0L) < 300_000) return@forEach
+                vsp.edit().putInt(p.id, tries + 1).putLong(p.id + "_t", System.currentTimeMillis()).apply()
+                if (Api.post("/v1/posts", b) == null) return@forEach
+                val vcode = Api.uploadCode("/v1/video/${p.id}", vf)
+                if (vcode in 200..299) { FeedRepo.markSynced(p.id); vsp.edit().remove(p.id).apply() }
+                else if (vcode == 400 || vcode == 403 || vcode == 413 || vcode == 500) vsp.edit().putInt(p.id, 3).apply()
                 return@forEach
             }
             p.mediaPath?.let { m -> ImageUtil.jpegBytes(m, 380_000)?.let { b.put("media", b64(it)) } }
@@ -115,7 +124,8 @@ object ServerSync {
         FeedRepo.pendingStoryDeletes().forEach { id -> if (Api.post("/v1/story/delete", JSONObject().put("id", id)) != null) FeedRepo.clearStoryDelete(id) }
         syncPhoto()
         FeedRepo.pendingLikeList().forEach { (id, on) -> if (Api.post("/v1/like", JSONObject().put("post", id).put("on", on)) != null) FeedRepo.clearLike(id) }
-        pullFeed(); pullStories(); pullFollows()
+        val nowMs = System.currentTimeMillis(); val spp = app.getSharedPreferences("atlas_server", Context.MODE_PRIVATE)
+        if (nowMs - spp.getLong("last_pull", 0L) > 300_000) { spp.edit().putLong("last_pull", nowMs).apply(); pullFeed(); pullStories(); pullFollows() }
         // 3. groupes
         val me = ChatRepo.myId()
         ChatRepo.groups.filter { ChatRepo.isAdmin(it, me) && reported[it.id] != it.ver }.forEach { g ->

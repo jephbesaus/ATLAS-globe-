@@ -254,11 +254,29 @@ private fun Bubble(m: Msg, me: String, isGroup: Boolean, quoted: Msg?, onLong: (
                         Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Lecture", tint = fg, modifier = Modifier.size(32.dp).clickable { VoicePlayer.toggle(m.id, m.media) })
                         Box(Modifier.weight(1f).height(2.dp).padding(horizontal = 6.dp).background(sub))
                         Text(dur(m.durMs), color = sub, fontSize = 12.sp) } }
-                else -> Text(m.text, color = fg, fontSize = 16.sp)
+                else -> LinkText(m.text, fg)
             }
             Text(hhmm(m.t) + if (mine) "  ·  ${statusLabel(m.status)}" else "", color = sub, fontSize = 10.sp, modifier = Modifier.align(Alignment.End).padding(top = 2.dp))
         }
         if (m.reactions.isNotEmpty()) Row(Modifier.padding(top = 2.dp).background(Atlas.Card, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
             m.reactions.values.groupingBy { it }.eachCount().forEach { (e, n) -> Text(if (n > 1) "$e$n " else "$e ", fontSize = 13.sp) } }
     }
+}
+
+
+@Composable
+private fun LinkText(text: String, color: androidx.compose.ui.graphics.Color) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val ann = androidx.compose.ui.text.buildAnnotatedString {
+        var last = 0
+        Regex("(https?://\\S+)").findAll(text).forEach { m ->
+            append(text.substring(last, m.range.first))
+            pushStringAnnotation("URL", m.value)
+            withStyle(androidx.compose.ui.text.SpanStyle(color = androidx.compose.ui.graphics.Color(0xFF4DA3FF), textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) { append(m.value) }
+            pop(); last = m.range.last + 1
+        }
+        append(text.substring(last))
+    }
+    androidx.compose.foundation.text.ClickableText(ann, style = androidx.compose.ui.text.TextStyle(color = color, fontSize = 16.sp),
+        onClick = { off -> ann.getStringAnnotations("URL", off, off).firstOrNull()?.let { runCatching { uri.openUri(it.item) } } })
 }

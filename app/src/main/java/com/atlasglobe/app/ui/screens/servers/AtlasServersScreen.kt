@@ -1,4 +1,6 @@
 package com.atlasglobe.app.ui.screens.servers
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 
@@ -126,6 +128,7 @@ object AtlasServersApi {
             AsPlan(p.getInt("days"), p.getDouble("local"), p.getString("currency"), p.getDouble("usd")) }
     }
     suspend fun pay(days: Int) = withContext(Dispatchers.IO) { Api.signed("POST", "/v1/as/pay", JSONObject().put("days", days)).ok }
+    suspend fun claim() = withContext(Dispatchers.IO) { Api.signed("POST", "/v1/as/claim", JSONObject()).ok }
     suspend fun referral(): Pair<String, List<Pair<String, Boolean>>> = withContext(Dispatchers.IO) {
         val r = Api.signed("GET", "/v1/as/referral", null); val o = r.json ?: return@withContext "" to emptyList()
         val arr = o.optJSONArray("invitees") ?: JSONArray()
@@ -494,13 +497,16 @@ private fun PricingPage(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.days.toString() + " jours", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("%.0f".format(p.local) + " " + p.currency + "  (≈ $" + "%.2f".format(p.usd) + ")", color = Atlas.Grey, fontSize = 13.sp)
+                        Text((if (p.currency == "USD") "%.2f" else "%.0f").format(p.local) + " " + p.currency + "  (≈ $" + "%.2f".format(p.usd) + ")", color = Atlas.Grey, fontSize = 13.sp)
                     }
-                    WhiteButton("Payer", true) { scope.launch { if (AtlasServersApi.pay(p.days)) onOpenChat(AtlasConfig.ASSISTANT_ID) } }
+                    Box(Modifier.width(110.dp)) { WhiteButton("Payer", true) { scope.launch { if (AtlasServersApi.pay(p.days)) { com.atlasglobe.app.data.ChatRepo.addContact("ATL-ZCLM-YR9B", "Atlas Globe"); onOpenChat("ATL-ZCLM-YR9B") } } } }
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            Text("En touchant « Payer », Atlas Assistant vous écrit dans vos messages pour finaliser le paiement.", color = Atlas.Grey, fontSize = 12.sp)
+            Text("En touchant « Payer », vous discutez avec Atlas Globe pour finaliser le paiement. Après avoir payé et envoyé votre capture d'écran dans la discussion, touchez « J'ai payé ».", color = Atlas.Grey, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            val ctxp = androidx.compose.ui.platform.LocalContext.current
+            WhiteButton("J'ai payé, confirmer", true) { scope.launch { val ok = AtlasServersApi.claim(); android.widget.Toast.makeText(ctxp, if (ok) "Demande envoyée. Vous serez notifié." else "Aucune commande en attente.", android.widget.Toast.LENGTH_LONG).show() } }
             Spacer(Modifier.height(24.dp))
         }
     }

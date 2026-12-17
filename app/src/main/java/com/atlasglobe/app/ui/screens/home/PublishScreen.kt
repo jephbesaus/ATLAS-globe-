@@ -128,7 +128,7 @@ fun PublishScreen(mode: String, onDone: () -> Unit) {
                     Text(when { mode == "video" && media != null -> "Vidéo prête : ${File(media!!).length() / 1_000_000} Mo"; mode == "video" -> "Choisir une vidéo"; else -> "Choisir une photo" }, color = Atlas.Grey)
                 }
             }
-            if (mode == "video") Text("25 Mo maximum. L'envoi demande une connexion Internet et se fait dès qu'elle est disponible.", color = Atlas.Grey, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            if (mode == "video") Text("25 Mo maximum.", color = Atlas.Grey, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             if (note.isNotEmpty()) Text(note, color = Atlas.Alert, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(16.dp))
         }
@@ -148,7 +148,7 @@ fun PublishScreen(mode: String, onDone: () -> Unit) {
                 "video" -> FeedRepo.addPost("video", caption.trim(), media)
                 else -> FeedRepo.addPost("image", caption.trim(), medias.first(), medias.drop(1))
             }
-            Toast.makeText(ctx, "Publié. L'envoi se fera dès qu'il y aura une connexion.", Toast.LENGTH_SHORT).show()
+            com.atlasglobe.app.sync.ServerSync.syncNow(); Toast.makeText(ctx, "Publié.", Toast.LENGTH_SHORT).show()
             onDone()
         }
     }

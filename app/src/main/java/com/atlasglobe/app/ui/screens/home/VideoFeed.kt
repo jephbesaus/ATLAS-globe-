@@ -50,6 +50,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.draw.rotate
@@ -154,7 +157,7 @@ private data class OrigSeries(val id: Int, val title: String, val bio: String, v
 private data class OrigEpisode(val id: Int, val idx: Int, val label: String, val media: String?, val duration: Double, val thumb: String?)
 
 @Composable
-private fun OriginalsTab(onBack: () -> Unit) {
+private fun OriginalsTabOld(onBack: () -> Unit) {
     var list by remember { mutableStateOf<List<OrigSeries>>(emptyList()) }
     var open by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { list = withContext(Dispatchers.IO) { fetchOriginals() } }
@@ -185,7 +188,7 @@ private fun OriginalsTab(onBack: () -> Unit) {
 }
 
 @Composable
-private fun OriginalsDetail(seriesId: Int, onBack: () -> Unit) {
+private fun OriginalsDetailOld(seriesId: Int, onBack: () -> Unit) {
     var series by remember { mutableStateOf<OrigSeries?>(null) }
     var unlocked by remember { mutableStateOf(false) }
     var episodes by remember { mutableStateOf<List<OrigEpisode>>(emptyList()) }
@@ -233,7 +236,7 @@ private fun fmtDur(d: Double): String { val s = d.toInt(); return "%d:%02d".form
 private val AcGreenOriginals = com.atlasglobe.app.ui.screens.connect.AcGreen
 
 @Composable
-private fun EndOfVideoCard(authorName: String) {
+private fun EndOfVideoCardOld(authorName: String) {
     val rot by rememberInfiniteTransition(label = "wm").animateFloat(0f, 360f,
         animationSpec = infiniteRepeatable(androidx.compose.animation.core.tween(3000, easing = androidx.compose.animation.core.LinearEasing)), label = "wm")
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -302,6 +305,7 @@ private fun VideoPage(p: Post, active: Boolean, myId: String, onOpenProfile: (St
     LaunchedEffect(wantPlay, view) { val v = view; if (v != null) { if (wantPlay) v.start() else v.pause() } }
     val following = p.authorId in FeedRepo.following
     var ended by remember(p.id) { mutableStateOf(false) }
+    var showC by remember(p.id) { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Color.Black).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { paused = !paused }) {
         if (ended) EndOfVideoCard(p.authorName)
@@ -315,6 +319,7 @@ private fun VideoPage(p: Post, active: Boolean, myId: String, onOpenProfile: (St
                 view = v
             }
         })
+        if (showC) CommentsDialog(p.id) { showC = false }
         if (paused && !ended) Icon(Icons.Filled.PlayArrow, "Lecture", tint = Color(0xCCFFFFFF), modifier = Modifier.align(Alignment.Center).size(84.dp))
 
         // Colonne de droite : auteur, j'aime, enregistrer, télécharger
@@ -333,6 +338,10 @@ private fun VideoPage(p: Post, active: Boolean, myId: String, onOpenProfile: (St
                 Icon(if (p.saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Enregistrer", tint = Color.White,
                     modifier = Modifier.size(36.dp).clickable { FeedRepo.toggleSave(p.id) })
                 Text(if (p.saved) "Enregistré" else "Enregistrer", color = Color.White, fontSize = 11.sp)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Outlined.ChatBubbleOutline, "Commentaires", tint = Color.White, modifier = Modifier.size(34.dp).clickable { showC = true })
+                Text(if (p.comments > 0) "${p.comments}" else "Commenter", color = Color.White, fontSize = 11.sp)
             }
             val ctx = androidx.compose.ui.platform.LocalContext.current
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -355,5 +364,159 @@ private fun downloadVideo(ctx: android.content.Context, p: Post) {
         dm.enqueue(android.app.DownloadManager.Request(Uri.parse(u)).setTitle("Atlas").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_MOVIES, "Atlas/Atlas_${System.currentTimeMillis()}.mp4"))
         android.widget.Toast.makeText(ctx, "Téléchargement de la vidéo lancé", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+
+// ===================== NOUVEAU : filigrane de fin, Originals façon YouTube, paiement par vidéo =====================
+@Composable
+private fun EndOfVideoCard(authorName: String) {
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(horizontalAlignment = Alignment.End) {
+                Text("Vidéo produite par", color = Color.White, fontSize = 17.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+                Text("ATLAS GLOBE", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.width(190.dp).height(1.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.White, Color.Transparent))))
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.width(1.dp).height(56.dp).background(Color.White))
+            Spacer(Modifier.width(10.dp))
+            androidx.compose.foundation.Canvas(Modifier.size(70.dp)) {
+                val c = center; val r = size.minDimension * 0.38f
+                val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f)
+                drawCircle(Color.White, r, c, style = st)
+                for (k in listOf(0.35f, 0.7f)) drawOval(Color.White, androidx.compose.ui.geometry.Offset(c.x - r * k, c.y - r), androidx.compose.ui.geometry.Size(2 * r * k, 2 * r), style = st)
+                drawLine(Color.White, androidx.compose.ui.geometry.Offset(c.x, c.y - r), androidx.compose.ui.geometry.Offset(c.x, c.y + r), 2f)
+                for (k in listOf(-0.5f, 0f, 0.5f)) {
+                    val y = c.y + r * k; val h = Math.sqrt((1 - k * k).toDouble()).toFloat() * r
+                    drawLine(Color.White, androidx.compose.ui.geometry.Offset(c.x - h, y), androidx.compose.ui.geometry.Offset(c.x + h, y), 2f)
+                }
+                rotate(-20f, c) { drawOval(Color.White, androidx.compose.ui.geometry.Offset(c.x - r * 1.4f, c.y - r * 0.28f), androidx.compose.ui.geometry.Size(2.8f * r, 0.56f * r), style = st) }
+            }
+        }
+    }
+}
+
+private data class OrigEp2(val id: Int, val label: String, val media: String?, val duration: Double, val thumb: String?, val unlocked: Boolean)
+
+@Composable
+private fun RemoteThumb(name: String?, fallback: String?, modifier: Modifier) {
+    val path by androidx.compose.runtime.produceState<String?>(null, name, fallback) { value = withContext(Dispatchers.IO) { remoteMediaPath(name ?: fallback) } }
+    val bmp by rememberLocalBitmap(path, 480)
+    Box(modifier.background(Atlas.Card)) { bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+}
+
+@Composable
+private fun OriginalsTab(onBack: () -> Unit) {
+    var list by remember { mutableStateOf<List<OrigSeries>>(emptyList()) }
+    var open by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { list = withContext(Dispatchers.IO) { fetchOriginals() } }
+    if (open != null) { OriginalsDetail(open!!) { open = null }; return }
+    Column(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White, modifier = Modifier.size(26.dp).clickable { onBack() })
+            Spacer(Modifier.width(14.dp)); Text("Atlas Originals", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        if (list.isEmpty()) Text("Rien de publié pour le moment.", color = Atlas.Grey, fontSize = 14.sp, modifier = Modifier.padding(30.dp))
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
+            items(list, key = { it.id }) { s ->
+                Column(Modifier.fillMaxWidth().clickable { open = s.id }.padding(bottom = 18.dp)) {
+                    RemoteThumb(s.poster, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                    Text(s.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp))
+                    Text(s.episodes.toString() + " vidéo(s) · 100 CDF par vidéo", color = Atlas.Grey, fontSize = 12.sp, modifier = Modifier.padding(start = 14.dp, top = 2.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OriginalsDetail(seriesId: Int, onBack: () -> Unit) {
+    var series by remember { mutableStateOf<OrigSeries?>(null) }
+    var eps by remember { mutableStateOf<List<OrigEp2>>(emptyList()) }
+    var selected by remember { mutableStateOf(setOf<Int>()) }
+    var msg by remember { mutableStateOf("") }
+    var playPath by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope(); val ctx = LocalContext.current
+    fun reload() { scope.launch { val (s, e) = withContext(Dispatchers.IO) { fetchOrigDetail2(seriesId) }; series = s; eps = e; selected = selected.filter { id -> e.any { it.id == id && !it.unlocked } }.toSet() } }
+    LaunchedEffect(seriesId) { reload() }
+    val locked = eps.count { !it.unlocked }
+    Column(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White, modifier = Modifier.size(26.dp).clickable { onBack() })
+            Spacer(Modifier.width(14.dp)); Text(series?.title ?: "", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("Actualiser", color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.clickable { reload() })
+        }
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
+            items(eps, key = { it.id }) { ep ->
+                Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable {
+                        if (ep.unlocked && ep.media != null) {
+                            scope.launch { msg = "Chargement…"; val p = withContext(Dispatchers.IO) { remoteMediaPath(ep.media) }; msg = if (p == null) "Vidéo indisponible, réessayez." else ""; playPath = p }
+                        } else selected = if (ep.id in selected) selected - ep.id else selected + ep.id
+                    }) {
+                        RemoteThumb(ep.thumb, series?.poster, Modifier.fillMaxSize())
+                        if (!ep.unlocked) {
+                            Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+                            Box(Modifier.align(Alignment.Center).size(46.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Lock, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+                            Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(26.dp).clip(CircleShape).background(if (ep.id in selected) Color(0xFF2ECC71) else Color(0x66FFFFFF)), contentAlignment = Alignment.Center) {
+                                if (ep.id in selected) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        } else {
+                            Box(Modifier.align(Alignment.Center).size(46.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+                        }
+                        if (ep.duration > 0) Text(fmtDur(ep.duration), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xAA000000)).padding(horizontal = 4.dp, vertical = 1.dp))
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(ep.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            Text("Atlas Globe", color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+                        }
+                        if (ep.unlocked) Text("Télécharger", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { downloadEp2(ctx, ep) })
+                    }
+                }
+            }
+        }
+        if (msg.isNotEmpty()) Text(msg, color = Atlas.Grey, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        if (locked > 0) Column(Modifier.padding(16.dp)) {
+            if (selected.isEmpty()) Text("Touchez les vidéos verrouillées pour les choisir. 100 CDF par vidéo, un seul paiement.", color = Atlas.Grey, fontSize = 12.sp)
+            else {
+                Text(selected.size.toString() + " vidéo(s) choisie(s)", color = Atlas.Grey, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                WhiteButton("Payer " + (selected.size * 100) + " CDF", true) {
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { Api.signed("POST", "/v1/originals/$seriesId/pay", JSONObject().put("episodes", org.json.JSONArray(selected.toList()))) }
+                        if (r.ok) { msg = "Commande envoyée. Payez dans votre messagerie Atlas, puis touchez Actualiser : les cadenas disparaîtront."; selected = emptySet() }
+                        else msg = "Erreur, réessayez."
+                    }
+                }
+            }
+        }
+    }
+    playPath?.let { p -> OriginalsPlayer(p) { playPath = null } }
+}
+
+private fun fetchOrigDetail2(id: Int): Pair<OrigSeries?, List<OrigEp2>> {
+    val r = Api.signed("GET", "/v1/originals/$id", null); val o = r.json ?: return Pair(null, emptyList())
+    val s = o.optJSONObject("series") ?: return Pair(null, emptyList())
+    val series = OrigSeries(s.getInt("id"), s.getString("title"), s.optString("bio"), s.optString("poster").takeIf { it.isNotEmpty() && it != "null" }, s.optDouble("price", 0.0), s.optString("currency"), 0)
+    val a = o.optJSONArray("episodes") ?: org.json.JSONArray()
+    val list = (0 until a.length()).map { i ->
+        val e = a.getJSONObject(i)
+        OrigEp2(e.getInt("id"), e.optString("label"), e.optString("media").takeIf { it.isNotEmpty() && it != "null" }, e.optDouble("duration", 0.0),
+            e.optString("thumb").takeIf { it.isNotEmpty() && it != "null" }, e.optBoolean("unlocked", false))
+    }
+    return Pair(series, list)
+}
+
+private fun downloadEp2(ctx: android.content.Context, ep: OrigEp2) {
+    val m = ep.media ?: return
+    runCatching {
+        val dm = ctx.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        dm.enqueue(android.app.DownloadManager.Request(Uri.parse(Api.SERVER_URL + "/media/" + m)).setTitle("Atlas Originals")
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_MOVIES, "Atlas/${ep.label}.mp4"))
     }
 }

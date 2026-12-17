@@ -208,7 +208,7 @@ private fun sharePost(ctx: Context, p: Post) {
 }
 
 @Composable
-private fun CommentsDialog(postId: String, onDismiss: () -> Unit) {
+fun CommentsDialog(postId: String, onDismiss: () -> Unit) {
     var list by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
