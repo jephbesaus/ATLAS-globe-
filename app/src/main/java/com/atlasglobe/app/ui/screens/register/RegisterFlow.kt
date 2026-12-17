@@ -80,6 +80,7 @@ fun RegisterFlow(onFinished: () -> Unit) {
     var photo by remember { mutableStateOf<String?>(null) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var refCode by remember { mutableStateOf("") }
 
     fun next() {
         var s = step + 1
@@ -97,7 +98,7 @@ fun RegisterFlow(onFinished: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding().navigationBarsPadding().imePadding()) {
         when (step) {
             S_FORM -> FormStep(nom, { nom = it }, prenom, { prenom = it }, email, { email = it.trim() }, password, { password = it.take(100) },
-                pin, { pin = it.filter(Char::isDigit).take(6) },
+                pin, { pin = it.filter(Char::isDigit).take(6) }, refCode, { refCode = it.filter(Char::isLetterOrDigit).uppercase().take(10) },
                 phone, { phone = it.filter { c -> c.isDigit() || c == '+' }.take(16) }, onNext = { next() }, onLogin = { step = S_LOGIN })
 
             S_LOGIN -> LoginStep(onBack = { step = S_FORM }, onDone = onFinished)
@@ -117,7 +118,7 @@ fun RegisterFlow(onFinished: () -> Unit) {
                 onNext = { next() })
 
             S_LOADING -> LoadingStep(
-                run = { withContext(Dispatchers.IO) { finishRegistration(ctx, store, nom, prenom, pin, phone, continent, country, province, city, photo, email, password) } },
+                run = { withContext(Dispatchers.IO) { finishRegistration(ctx, store, nom, prenom, pin, phone, continent, country, province, city, photo, email, password, refCode) } },
                 onOk = { onFinished() }, onBack = { step = S_FORM })
         }
     }
@@ -128,7 +129,8 @@ fun RegisterFlow(onFinished: () -> Unit) {
 private fun FormStep(
     nom: String, onNom: (String) -> Unit, prenom: String, onPrenom: (String) -> Unit,
     email: String, onEmail: (String) -> Unit, password: String, onPassword: (String) -> Unit,
-    pin: String, onPin: (String) -> Unit, phone: String, onPhone: (String) -> Unit, onNext: () -> Unit, onLogin: () -> Unit
+    pin: String, onPin: (String) -> Unit, refCode: String, onRefCode: (String) -> Unit,
+    phone: String, onPhone: (String) -> Unit, onNext: () -> Unit, onLogin: () -> Unit
 ) {
     val phoneOk = phone.isEmpty() || phone.count { it.isDigit() } >= 8
     val emailOk = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email.trim())
@@ -154,6 +156,8 @@ private fun FormStep(
         LineField(pin, onPin, "Code PIN de ce téléphone (4 à 6 chiffres)", KeyboardType.NumberPassword, password = true)
         Spacer(Modifier.height(10.dp))
         LineField(phone, onPhone, "Numéro de téléphone (facultatif)", KeyboardType.Phone, error = !phoneOk)
+        Spacer(Modifier.height(10.dp))
+        LineField(refCode, onRefCode, "Code de parrainage (facultatif)")
         Spacer(Modifier.height(28.dp))
         WhiteButton("Créer mon compte", valid, onNext)
         Spacer(Modifier.height(18.dp))
@@ -341,8 +345,9 @@ private fun LoadingStep(run: suspend () -> String?, onOk: () -> Unit, onBack: ()
 
 /** Crée le compte : profil local, inscription du téléphone, puis e-mail + mot de passe sur le serveur (Internet requis). */
 private fun finishRegistration(ctx: Context, store: ProfileStore, nom: String, prenom: String, pin: String, phone: String, continent: String, country: String,
-                               province: String, city: String, photo: String?, email: String, password: String): String? {
+                               province: String, city: String, photo: String?, email: String, password: String, refCode: String): String? {
     store.save(Profile(nom.trim(), prenom.trim(), phone, continent, country, province, city, photo, ProfileStore.newAtlasId()), pin)
+    if (refCode.isNotBlank()) ctx.getSharedPreferences("atlas_server", Context.MODE_PRIVATE).edit().putString("pending_ref", refCode).apply()
     Crypto.init(ctx); ChatRepo.init(ctx)
     ctx.getSharedPreferences("atlas_server", Context.MODE_PRIVATE).edit().putBoolean("registered", false).commit()
     if (!ServerSync.ensureRegistered(ctx)) { store.clear(); return "Internet est nécessaire pour créer votre compte. Activez vos données mobiles puis réessayez." }

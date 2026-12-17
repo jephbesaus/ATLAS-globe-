@@ -1,5 +1,4 @@
 package com.atlasglobe.app.ui.screens.settings
-import androidx.compose.material3.Divider
 
 import android.app.ActivityManager
 import com.atlasglobe.app.ui.components.Text
@@ -100,6 +99,7 @@ fun SettingsScreen(onOpenChat: (String) -> Unit, onOpenReseller: () -> Unit) {
         "security" -> SecurityPage(store)
         "cert" -> CertPage(onOpenChat, go = { page = it })
         "atlasconnect" -> com.atlasglobe.app.ui.screens.connect.AtlasConnectScreen(onOpenChat)
+        "atlasservers" -> com.atlasglobe.app.ui.screens.servers.AtlasServersScreen(onBack = { page = "home" }, onOpenChat = onOpenChat)
         "help" -> HelpPage()
         "about" -> AboutPage(store)
         else -> if (page.startsWith("identity:")) IdentityPage(page.removePrefix("identity:").toInt(), onOpenChat, back = { page = "cert" })
@@ -135,6 +135,8 @@ private fun Home(store: ProfileStore, go: (String) -> Unit, onOpenReseller: () -
         Item("Mes achats Wi-Fi", "${ConnectStore.orders.size} achat(s)") { go("connect") }
         Item("Portefeuille Atlas", "Solde : ${com.atlasglobe.app.connect.WalletStore.balanceFc} FC") { go("wallet") }
         if (ResellerAccess.approved) Item("Espace Revendeur Wi-Fi", "Ouvrir ma connexion, clients, vitesse") { onOpenReseller() }
+        Group("ATLAS SERVEURS")
+        Item("Atlas Serveurs", "Créer un serveur VPN, parrainage, tarifs") { go("atlasservers") }
         Group("PLUS")
         Item("Contacts bloqués", "${ChatRepo.blocked.size}") { go("blocked") }
         Item("Inviter des amis", "Partager Atlas par Bluetooth") { go("invite") }

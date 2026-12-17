@@ -70,6 +70,12 @@ fun MainShell(store: ProfileStore) {
         AtlasService.start(ctx)          // reste actif application fermée
         true
     }
+    var blockedByUpdate by remember { mutableStateOf(com.atlasglobe.app.connect.AtlasConnectManager.updateAvailable(ctx)) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.atlasglobe.app.connect.AtlasConnectManager.refresh(ctx) } }
+        blockedByUpdate = com.atlasglobe.app.connect.AtlasConnectManager.updateAvailable(ctx)
+    }
+    if (blockedByUpdate) { com.atlasglobe.app.ui.screens.update.UpdateRequiredScreen(); return }
     val tabs = rememberNavController()
     val entry by tabs.currentBackStackEntryAsState()
     val current = entry?.destination?.route

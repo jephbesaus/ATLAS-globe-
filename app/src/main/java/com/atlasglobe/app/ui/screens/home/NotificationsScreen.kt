@@ -1,5 +1,4 @@
 package com.atlasglobe.app.ui.screens.home
-import androidx.compose.material3.Divider
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background

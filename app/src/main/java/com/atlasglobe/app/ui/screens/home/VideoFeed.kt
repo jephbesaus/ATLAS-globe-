@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +34,25 @@ import com.atlasglobe.app.data.Profile
 import com.atlasglobe.app.ui.components.Avatar
 import com.atlasglobe.app.ui.components.Text
 import com.atlasglobe.app.ui.theme.Atlas
+import com.atlasglobe.app.data.Api
+import com.atlasglobe.app.ui.components.rememberLocalBitmap
+import com.atlasglobe.app.ui.components.timeAgo
+import com.atlasglobe.app.ui.screens.register.LineField
+import com.atlasglobe.app.ui.screens.register.WhiteButton
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Search
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 
 private val Love = Color(0xFFFF3B5C)
@@ -41,30 +61,193 @@ private val Love = Color(0xFFFF3B5C)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoFeedScreen(me: Profile, onBack: () -> Unit, onOpenProfile: (String) -> Unit) {
-    var tab by remember { mutableIntStateOf(1) }
+    var tab by remember { mutableIntStateOf(1) }       // 0 Suivis, 1 Pour toi, 2 Actualités, 3 Atlas Originals
+    var query by remember { mutableStateOf("") }
     val all = FeedRepo.posts.filter { it.kind == "video" && (it.mediaPath != null || it.mediaUrl != null) }
-    val list = if (tab == 0) all.filter { it.authorId in FeedRepo.following || it.authorId == me.atlasId } else all
+    val list = (if (tab == 0) all.filter { it.authorId in FeedRepo.following || it.authorId == me.atlasId } else all)
+        .filter { query.isBlank() || it.text.contains(query, true) || it.authorName.contains(query, true) }
+
+    if (tab == 2) { NewsTab(query, { query = it }, onBack); return }
+    if (tab == 3) { OriginalsTab(onBack); return }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (list.isEmpty()) Text(if (tab == 0) "Les vidéos des personnes que vous suivez apparaîtront ici." else "Aucune vidéo pour le moment.",
             color = Atlas.Grey, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(40.dp))
-        else key(tab) {
+        else key(tab, query) {
             val pager = rememberPagerState(pageCount = { list.size })
             VerticalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                 VideoPage(list[page], pager.currentPage == page, me.atlasId, onOpenProfile)
             }
         }
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White, modifier = Modifier.size(28.dp).clickable { onBack() })
-            Spacer(Modifier.weight(1f))
-            listOf("Suivis" to 0, "Pour toi" to 1).forEach { (label, i) ->
-                Column(Modifier.padding(horizontal = 14.dp).clickable { tab = i }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(label, color = if (tab == i) Color.White else Color(0xB3FFFFFF), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Box(Modifier.padding(top = 4.dp).width(26.dp).height(2.dp).background(if (tab == i) Color.White else Color.Transparent))
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White, modifier = Modifier.size(28.dp).clickable { onBack() })
+                Spacer(Modifier.weight(1f))
+                listOf("Suivis" to 0, "Pour toi" to 1, "Actualités" to 2, "Originals" to 3).forEach { (label, i) ->
+                    Column(Modifier.padding(horizontal = 10.dp).clickable { tab = i }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(label, color = if (tab == i) Color.White else Color(0xB3FFFFFF), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Box(Modifier.padding(top = 4.dp).width(20.dp).height(2.dp).background(if (tab == i) Color.White else Color.Transparent))
+                    }
                 }
+                Spacer(Modifier.weight(1f)); Spacer(Modifier.size(28.dp))
             }
-            Spacer(Modifier.weight(1f)); Spacer(Modifier.size(28.dp))
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0x33000000)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Search, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                androidx.compose.foundation.text.BasicTextField(value = query, onValueChange = { query = it.take(60) },
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                    decorationBox = { inner -> if (query.isEmpty()) Text("Rechercher une vidéo…", color = Color(0x99FFFFFF), fontSize = 13.sp); inner() }, modifier = Modifier.weight(1f))
+            }
         }
     }
+}
+
+/** Présentation compacte façon fil d'actualités : image/vignette à droite, titre et texte à gauche. Alimentée par les publications (texte, image, vidéo). */
+@Composable
+private fun NewsTab(query: String, onQuery: (String) -> Unit, onBack: () -> Unit) {
+    val posts = FeedRepo.posts.filter { !it.official && (query.isBlank() || it.text.contains(query, true) || it.authorName.contains(query, true)) }
+    Column(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White, modifier = Modifier.size(26.dp).clickable { onBack() })
+            Spacer(Modifier.width(14.dp)); Text("Actualités", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        LazyRowSearch(query, onQuery)
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
+            androidx.compose.foundation.lazy.items(posts, key = { it.id }) { p ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (p.text.isNotBlank()) p.text else p.authorName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 3)
+                        Spacer(Modifier.height(6.dp))
+                        Text(p.authorName + " · " + timeAgo(p.createdAt), color = Atlas.Grey, fontSize = 11.sp)
+                    }
+                    val thumb by rememberLocalBitmap(p.mediaPath, 200)
+                    thumb?.let { Image(it.asImageBitmap(), null, Modifier.padding(start = 10.dp).size(78.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
+                }
+                Divider(color = Atlas.Line)
+            }
+        }
+    }
+}
+@Composable private fun LazyRowSearch(query: String, onQuery: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.06f)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Search, null, tint = Atlas.Grey, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+        androidx.compose.foundation.text.BasicTextField(value = query, onValueChange = onQuery, textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), modifier = Modifier.weight(1f))
+    }
+}
+
+// ============================================================ Atlas Originals : séries publiées uniquement depuis le panel admin
+private data class OrigSeries(val id: Int, val title: String, val bio: String, val poster: String?, val price: Double, val currency: String, val episodes: Int)
+private data class OrigEpisode(val id: Int, val idx: Int, val label: String, val media: String?)
+
+@Composable
+private fun OriginalsTab(onBack: () -> Unit) {
+    var list by remember { mutableStateOf<List<OrigSeries>>(emptyList()) }
+    var open by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { list = withContext(Dispatchers.IO) { fetchOriginals() } }
+    if (open != null) { OriginalsDetail(open!!) { open = null }; return }
+    Column(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White, modifier = Modifier.size(26.dp).clickable { onBack() })
+            Spacer(Modifier.width(14.dp)); Text("Atlas Originals", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        if (list.isEmpty()) Text("Rien de publié pour le moment.", color = Atlas.Grey, fontSize = 14.sp, modifier = Modifier.padding(30.dp))
+        androidx.compose.foundation.lazy.LazyColumn {
+            androidx.compose.foundation.lazy.items(list, key = { it.id }) { s ->
+                Row(Modifier.fillMaxWidth().clickable { open = s.id }.padding(16.dp)) {
+                    val bmp by rememberLocalBitmap(remoteMediaPath(s.poster), 160)
+                    Box(Modifier.size(width = 84.dp, height = 110.dp).clip(RoundedCornerShape(8.dp)).background(Atlas.Card)) {
+                        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    }
+                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                        Text(s.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(s.bio, color = Atlas.Grey, fontSize = 12.sp, maxLines = 3, modifier = Modifier.padding(top = 4.dp))
+                        Text(s.episodes.toString() + " épisode(s) · Téléchargement " + "%.0f".format(s.price) + " " + s.currency, color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+                Divider(color = Atlas.Line)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OriginalsDetail(seriesId: Int, onBack: () -> Unit) {
+    var series by remember { mutableStateOf<OrigSeries?>(null) }
+    var unlocked by remember { mutableStateOf(false) }
+    var episodes by remember { mutableStateOf<List<OrigEpisode>>(emptyList()) }
+    var playing by remember { mutableStateOf<OrigEpisode?>(null) }
+    val scope = rememberCoroutineScope(); val ctx = LocalContext.current
+    LaunchedEffect(seriesId) { val (s, u, eps) = withContext(Dispatchers.IO) { fetchOriginalsDetail(seriesId) }; series = s; unlocked = u; episodes = eps }
+    Column(Modifier.fillMaxSize().background(Atlas.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White, modifier = Modifier.size(26.dp).clickable { onBack() })
+            Spacer(Modifier.width(14.dp)); Text(series?.title ?: "", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        series?.let { s -> Text(s.bio, color = Atlas.Grey, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
+            androidx.compose.foundation.lazy.items(episodes, key = { it.id }) { ep ->
+                Row(Modifier.fillMaxWidth().clickable(enabled = ep.media != null) { playing = ep }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(ep.label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Icon(if (unlocked) Icons.Filled.Download else Icons.Filled.Lock, "Télécharger", tint = if (unlocked) AcGreenOriginals else Atlas.Grey,
+                        modifier = Modifier.size(20.dp).clickable { if (unlocked) downloadEpisode(ctx, ep) })
+                }
+                Divider(color = Atlas.Line)
+            }
+        }
+        if (!unlocked) series?.let { s ->
+            Column(Modifier.padding(16.dp)) {
+                Text("Lecture gratuite. Le téléchargement coûte " + "%.0f".format(s.price) + " " + s.currency + " pour toute la série.", color = Atlas.Grey, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+                WhiteButton("Payer pour télécharger", true) { scope.launch { withContext(Dispatchers.IO) { Api.signed("POST", "/v1/originals/$seriesId/pay", JSONObject()) } } }
+            }
+        }
+    }
+    playing?.media?.let { m -> OriginalsPlayer(remoteMediaPath(m) ?: return@let) { playing = null } }
+}
+private val AcGreenOriginals = com.atlasglobe.app.ui.screens.connect.AcGreen
+
+@Composable
+private fun OriginalsPlayer(path: String, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
+                val v = VideoView(c); v.setVideoURI(Uri.fromFile(File(path))); v.setOnPreparedListener { it.start() }; v
+            })
+            Icon(Icons.Filled.Close, "Fermer", tint = Color.White, modifier = Modifier.statusBarsPadding().padding(16.dp).size(28.dp).clickable { onClose() })
+        }
+    }
+}
+
+private fun remoteMediaPath(name: String?): String? {
+    if (name.isNullOrEmpty()) return null
+    val f = File(com.atlasglobe.app.sync.ServerSync.remoteFile(name) ?: return null); return f.absolutePath
+}
+private fun downloadEpisode(ctx: android.content.Context, ep: OrigEpisode) {
+    val url = Api.SERVER_URL + "/media/" + ep.media
+    runCatching {
+        val dm = ctx.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        dm.enqueue(android.app.DownloadManager.Request(Uri.parse(url)).setTitle("Atlas Originals").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_MOVIES, "Atlas/${ep.label}.mp4"))
+    }
+}
+private fun fetchOriginals(): List<OrigSeries> {
+    val r = Api.signed("GET", "/v1/originals", null); val a = r.json?.optJSONArray("series") ?: return emptyList()
+    return (0 until a.length()).map { i -> val o = a.getJSONObject(i)
+        OrigSeries(o.getInt("id"), o.getString("title"), o.optString("bio"), o.optString("poster").takeIf { it.isNotEmpty() && it != "null" }, o.optDouble("price", 0.0), o.optString("currency"), o.optInt("episodes")) }
+}
+private fun fetchOriginalsDetail(id: Int): Triple<OrigSeries?, Boolean, List<OrigEpisode>> {
+    val r = Api.signed("GET", "/v1/originals/$id", null); val o = r.json ?: return Triple(null, false, emptyList())
+    val s = o.optJSONObject("series") ?: return Triple(null, false, emptyList())
+    val series = OrigSeries(s.getInt("id"), s.getString("title"), s.optString("bio"), s.optString("poster").takeIf { it.isNotEmpty() && it != "null" }, s.optDouble("price", 0.0), s.optString("currency"), 0)
+    val eps = o.optJSONArray("episodes") ?: org.json.JSONArray()
+    val list = (0 until eps.length()).map { i -> val e = eps.getJSONObject(i)
+        OrigEpisode(e.getInt("id"), e.optInt("idx"), e.getString("label"), e.optString("media").takeIf { it.isNotEmpty() && it != "null" }) }
+    return Triple(series, s.optBoolean("unlocked"), list)
 }
 
 @Composable

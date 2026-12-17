@@ -7,7 +7,8 @@ data class Post(
     val likes: Int, val likedByMe: Boolean, val saved: Boolean,
     val repostFrom: String?, val synced: Boolean, val cert: Int = 0, val mediaUrl: String? = null,
     val media2: List<String> = emptyList(),      // photos supplémentaires d'une publication à plusieurs images
-    val repostId: String? = null                 // publication d'origine (pour prévenir son auteur)
+    val repostId: String? = null,                // publication d'origine (pour prévenir son auteur)
+    val views: Int = 0, val comments: Int = 0
 )
 
 data class Story(

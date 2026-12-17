@@ -422,7 +422,7 @@ internal fun TrialPage(onBack: () -> Unit) {
             Text("Regardez des vidéos pour gagner du temps de connexion gratuite. Ce temps s'utilise sur les serveurs « Gratuit » et ne diminue que lorsque vous êtes connecté.", color = Atlas.Grey, fontSize = 14.sp)
             Text("Temps gratuit disponible : " + fmtTime(st?.freeMs ?: 0L), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 18.dp))
             if (busy) {
-                LinearProgressIndicator(progress = { if (total > 0) step.toFloat() / total else 0f }, color = AcGreen, trackColor = Atlas.Line, modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(progress = if (total > 0) step.toFloat() / total else 0f, color = AcGreen, trackColor = Atlas.Line, modifier = Modifier.fillMaxWidth())
                 Text(if (wait) "Chargement de la vidéo $step / $total…" else "Vidéo $step / $total", color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
                 Text("Ne fermez pas cet écran avant la fin.", color = Atlas.Grey, fontSize = 12.sp)
             } else {

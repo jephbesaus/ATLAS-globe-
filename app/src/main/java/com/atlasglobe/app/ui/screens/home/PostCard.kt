@@ -1,8 +1,8 @@
 package com.atlasglobe.app.ui.screens.home
-import androidx.compose.material3.Divider
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
@@ -17,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,8 +37,14 @@ import com.atlasglobe.app.ui.components.Avatar
 import com.atlasglobe.app.ui.components.rememberLocalBitmap
 import com.atlasglobe.app.ui.components.timeAgo
 import com.atlasglobe.app.ui.theme.Atlas
+import com.atlasglobe.app.data.Api
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 private val LoveRed = Color(0xFFFF3B5C)
+private val viewedCache = HashSet<String>()
 
 @Composable
 fun PostCard(post: Post, myId: String, following: Boolean, onOpenVideo: () -> Unit = {}, onOpenProfile: (String) -> Unit = {}, onOpenImage: () -> Unit) {
@@ -44,6 +52,11 @@ fun PostCard(post: Post, myId: String, following: Boolean, onOpenVideo: () -> Un
     val own = post.authorId == myId
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(post.id) {
+        if (post.synced && !post.official && viewedCache.add(post.id)) withContext(Dispatchers.IO) { runCatching { Api.signed("POST", "/v1/post/view", JSONObject().put("post", post.id)) } }
+    }
     val imgs = if (post.kind == "image") listOfNotNull(post.mediaPath) + post.media2 else emptyList()
 
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
@@ -98,6 +111,11 @@ fun PostCard(post: Post, myId: String, following: Boolean, onOpenVideo: () -> Un
             Icon(if (post.likedByMe) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "J'aime",
                 tint = if (post.likedByMe) LoveRed else Color.White, modifier = Modifier.size(28.dp).clickable { FeedRepo.toggleLike(post.id) })
             if (post.likes > 0) Text("  ${post.likes}", color = Color.White, fontSize = 14.sp)
+            Spacer(Modifier.width(22.dp))
+            Icon(Icons.Outlined.ChatBubbleOutline, "Commentaires", tint = Color.White, modifier = Modifier.size(24.dp).clickable { showComments = true })
+            if (post.comments > 0) Text("  ${post.comments}", color = Color.White, fontSize = 14.sp)
+            Spacer(Modifier.width(22.dp))
+            Icon(Icons.Outlined.Share, "Partager", tint = Color.White, modifier = Modifier.size(24.dp).clickable { sharePost(ctx, post) })
             if (post.kind == "image" || post.kind == "video") {
                 Spacer(Modifier.width(22.dp))
                 Icon(Icons.Filled.Download, "Télécharger", tint = Color.White, modifier = Modifier.size(26.dp).clickable { download(ctx, post) })
@@ -106,9 +124,11 @@ fun PostCard(post: Post, myId: String, following: Boolean, onOpenVideo: () -> Un
             Icon(if (post.saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Enregistrer",
                 tint = Color.White, modifier = Modifier.size(26.dp).clickable { FeedRepo.toggleSave(post.id) })
         }
+        if (post.views > 0) Text(post.views.toString() + " vue" + (if (post.views > 1) "s" else ""), color = Atlas.Grey, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp))
         Divider(color = Atlas.Line, modifier = Modifier.padding(top = 8.dp))
     }
 
+    if (showComments) CommentsDialog(post.id) { showComments = false }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false }, containerColor = Atlas.Card,
         title = { Text("Supprimer cette publication ?", color = Color.White) },
@@ -174,5 +194,50 @@ private fun ImageGrid(imgs: List<String>, onOpen: () -> Unit) {
             Row(Modifier.fillMaxWidth().aspectRatio(3f), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Cell(imgs[2], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen); Cell(imgs[3], Modifier.weight(1f).fillMaxHeight(), onOpen = onOpen)
                 Cell(imgs[4], Modifier.weight(1f).fillMaxHeight(), more = imgs.size - 5, onOpen = onOpen) } }
+    }
+}
+
+/** Lien à partager : ouvre l'application si elle est installée, sinon la page de téléchargement. */
+private fun sharePost(ctx: Context, p: Post) {
+    val link = "https://atlasglobe.itch.io/atlas-globe?post=" + p.id
+    val i = Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, (if (p.text.isNotBlank()) p.text.take(140) + "\n\n" else "") + "Vu sur Atlas Globe : " + link)
+    ctx.startActivity(Intent.createChooser(i, null))
+}
+
+@Composable
+private fun CommentsDialog(postId: String, onDismiss: () -> Unit) {
+    var list by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun load() { scope.launch { val r = withContext(Dispatchers.IO) { Api.signed("GET", "/v1/comments/$postId", null) }
+        val a = r.json?.optJSONArray("comments"); list = if (a == null) emptyList() else (0 until a.length()).map { i -> val o = a.getJSONObject(i); o.optString("author_name") to o.optString("text") } } }
+    LaunchedEffect(Unit) { load() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(Atlas.Card).padding(16.dp)) {
+            Text("Commentaires", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                if (list.isEmpty()) Text("Aucun commentaire pour le moment.", color = Atlas.Grey, fontSize = 13.sp)
+                list.forEach { (name, txt) ->
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        Text(name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(txt, color = Color.White, fontSize = 14.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.text.BasicTextField(value = text, onValueChange = { text = it.take(500) }, textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                    modifier = Modifier.weight(1f).background(Color.White.copy(alpha = 0.08f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(10.dp))
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Filled.Send, "Envoyer", tint = if (text.isBlank() || busy) Atlas.Grey else Color.White, modifier = Modifier.size(26.dp).clickable(enabled = text.isNotBlank() && !busy) {
+                    busy = true; val t = text; text = ""
+                    scope.launch { withContext(Dispatchers.IO) { Api.signed("POST", "/v1/comments/$postId", JSONObject().put("text", t)) }; busy = false; load() }
+                })
+            }
+        }
     }
 }

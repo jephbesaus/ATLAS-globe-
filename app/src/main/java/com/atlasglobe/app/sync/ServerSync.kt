@@ -72,7 +72,8 @@ object ServerSync {
         val me = ProfileStore(app).load() ?: return false
         val r = Api.signed("POST", "/v1/register", JSONObject().put("pub", Crypto.publicB64()).put("nom", me.nom).put("prenom", me.prenom)
             .put("phone", me.phone).put("continent", me.continent).put("country", me.country).put("province", me.province).put("city", me.city)
-            .put("bio", ProfileStore(app).bio))
+            .put("bio", ProfileStore(app).bio)
+            .put("refCode", app.getSharedPreferences("atlas_server", Context.MODE_PRIVATE).getString("pending_ref", "").orEmpty()))
         if (!r.ok) return false
         r.json?.optString("assistantPub")?.takeIf { it.isNotEmpty() }?.let { AtlasConfig.savePub(app, it) }
         app.getSharedPreferences("atlas_server", Context.MODE_PRIVATE).edit().putBoolean("registered", true).apply()
@@ -151,7 +152,8 @@ object ServerSync {
             val extra = o.optJSONArray("extra")?.let { a -> (0 until a.length()).mapNotNull { j -> remoteFile(a.getString(j)) } } ?: emptyList()
             val photo = clean(o.optString("photo", ""))?.let { remoteFile(it) }
             list.add(Post(id, o.getString("author"), o.optString("author_name"), photo, false, kind, o.optString("text"), path,
-                o.getLong("created_at"), o.optInt("likes", 0), o.optInt("liked", 0) == 1 || o.optBoolean("liked", false), false, null, true, o.optInt("cert", 0), url, extra))
+                o.getLong("created_at"), o.optInt("likes", 0), o.optInt("liked", 0) == 1 || o.optBoolean("liked", false), false, null, true, o.optInt("cert", 0), url, extra,
+                views = o.optInt("views", 0), comments = o.optInt("comments", 0)))
         }
         return list
     }
