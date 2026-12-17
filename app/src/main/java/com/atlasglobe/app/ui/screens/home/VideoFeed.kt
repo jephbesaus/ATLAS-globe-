@@ -51,7 +51,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.ui.draw.graphicsLayer
+import androidx.compose.ui.draw.rotate
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -200,7 +200,7 @@ private fun OriginalsDetail(seriesId: Int, onBack: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2), modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(episodes, key = { it.id }) { ep ->
+            androidx.compose.foundation.lazy.grid.items(episodes, key = { it.id }) { ep ->
                 Column(Modifier.clickable(enabled = ep.media != null) { playing = ep }) {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Atlas.Card)) {
                         val bmp by rememberLocalBitmap(remoteMediaPath(ep.thumb ?: series?.poster), 300)
@@ -240,7 +240,7 @@ private fun EndOfVideoCard(authorName: String) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Vidéo produite par", color = Color.White, fontSize = 13.sp)
                 Spacer(Modifier.width(8.dp))
-                Icon(Icons.Filled.Public, null, tint = Color.White, modifier = Modifier.size(22.dp).graphicsLayer { rotationY = rot })
+                Icon(Icons.Filled.Public, null, tint = Color.White, modifier = Modifier.size(22.dp).rotate(rot))
             }
             Text("ATLAS GLOBE", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 2.dp))
             Spacer(Modifier.height(10.dp))
