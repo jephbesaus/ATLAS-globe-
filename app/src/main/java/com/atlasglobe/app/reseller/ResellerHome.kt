@@ -1,4 +1,5 @@
 package com.atlasglobe.app.reseller
+import androidx.compose.material3.Divider
 
 import android.Manifest
 import com.atlasglobe.app.ui.components.Text

@@ -1,4 +1,5 @@
 package com.atlasglobe.app.ui.screens.settings
+import androidx.compose.material3.Divider
 
 import android.app.ActivityManager
 import com.atlasglobe.app.ui.components.Text

@@ -1,4 +1,5 @@
 package com.atlasglobe.app.ui.screens.connect
+import androidx.compose.material3.Divider
 
 import android.app.Activity
 import android.net.VpnService

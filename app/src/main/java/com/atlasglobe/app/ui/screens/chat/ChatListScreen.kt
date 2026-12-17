@@ -1,4 +1,5 @@
 package com.atlasglobe.app.ui.screens.chat
+import androidx.compose.material3.Divider
 
 import android.content.Intent
 import com.atlasglobe.app.ui.components.Text
