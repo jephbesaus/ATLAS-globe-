@@ -1,4 +1,5 @@
 package com.atlasglobe.app.ui.screens.chat
+import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.Divider
 
 import android.Manifest
@@ -272,7 +273,7 @@ private fun LinkText(text: String, color: androidx.compose.ui.graphics.Color) {
         Regex("(https?://\\S+)").findAll(text).forEach { m ->
             append(text.substring(last, m.range.first))
             pushStringAnnotation("URL", m.value)
-            androidx.compose.ui.text.withStyle(androidx.compose.ui.text.SpanStyle(color = androidx.compose.ui.graphics.Color(0xFF4DA3FF), textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) { append(m.value) }
+            withStyle(androidx.compose.ui.text.SpanStyle(color = androidx.compose.ui.graphics.Color(0xFF4DA3FF), textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) { append(m.value) }
             pop(); last = m.range.last + 1
         }
         append(text.substring(last))
