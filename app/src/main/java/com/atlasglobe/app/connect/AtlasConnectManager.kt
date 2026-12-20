@@ -292,11 +292,13 @@ object AtlasConnectManager {
      * Dès qu'une configuration est reçue (ou, sans réseau, la dernière connue d'un abonné), le tunnel s'ouvre et l'état passe à « Connecté » :
      * le moteur démarre ensuite en arrière-plan et réessaie seul, sans jamais couper la connexion affichée.
      */
+    @Volatile private var userStop = false
     fun connect(c: Context, server: AcServer? = selected) {
         init(c)
         if (status != Status.OFF) return
         TunnelStats.rx = 0L; TunnelStats.tx = 0L
-        main.post { status = Status.CONNECTING; message = ""; rxBytes = 0L; txBytes = 0L; downMbps = 0f; upMbps = 0f; pingMs = -1; serverHost = "" }
+        userStop = false; main.post { status = Status.CONNECTING; message = ""; rxBytes = 0L; txBytes = 0L; downMbps = 0f; upMbps = 0f; pingMs = -1; serverHost = "" }
+        dbg("connect: debut"); main.postDelayed({ if (status == Status.CONNECTING) fail("Connexion impossible. Réessayez dans un instant.", "[cfg] delai 30 s depasse") }, 30_000)
         val st0 = state
         var cfg: JSONArray? = null; var pm = 0L; var fm = 0L
         if (server?.id == CUSTOM_ID) {
@@ -323,7 +325,7 @@ object AtlasConnectManager {
                 Thread({ freeTick(false); runCatching { prefetchConfigs() } }, "atlas-sync").also { it.isDaemon = true }.start()
             } else {
             val body = JSONObject(); if (server != null) body.put("server", server.id)
-            val r = Api.signed("POST", "/v1/ac/config", body)
+            dbg("config: demande serveur=" + server?.id); val r = Api.signed("POST", "/v1/ac/config", body, 12000); dbg("config: code=" + r.code)
             if (r.code == 402) {
                 val e = r.json?.optString("error").orEmpty()
                 fail(if (e == "free_empty") "Votre temps gratuit est épuisé. Regardez des vidéos pour en gagner, ou choisissez un tarif." else "Ce serveur est payant. Choisissez un tarif pour l'utiliser.", "[402] $e")
@@ -345,7 +347,7 @@ object AtlasConnectManager {
             }
         }
         val arr: JSONArray = cfg ?: return
-        if (status != Status.CONNECTING) { stopFreeTimer(); return }   // annulé par l'utilisateur pendant la connexion
+        if (userStop) { dbg("connect: arrete avant startService"); stopFreeTimer(); return }   // annulé par l'utilisateur pendant la connexion
         val first = arr.getJSONObject(0); val host = first.optString("host"); val port = first.optInt("port")
         serverHostPort = if (host.isNotEmpty() && port > 0) host to port else null
         val shown = if (serverHostPort != null) "$host:$port" else ""
@@ -353,7 +355,7 @@ object AtlasConnectManager {
         useCore = false; outs = emptyList(); idx = 0; okCount = 0; failCount = 0
         val g = ++gen
         // Le tunnel s'ouvre tout de suite : « Connecté » et la clé VPN apparaissent sans attendre le réseau ni le moteur.
-        c.startService(Intent(c, AtlasVpnService::class.java).putExtra("mode", "connect"))
+        dbg("connect: startService"); c.startService(Intent(c, AtlasVpnService::class.java).putExtra("mode", "connect"))
         Thread({ startEngine(c, arr, g) }, "atlas-engine").also { it.isDaemon = true }.start()
     }
 
@@ -381,7 +383,7 @@ object AtlasConnectManager {
     }
 
     fun disconnect() {
-        dbg("disconnect appele"); stopFreeTimer()
+        userStop = true; dbg("disconnect appele"); stopFreeTimer()
         runCatching { AtlasVpnService.instance?.shutdown() }; runCatching { app.stopService(Intent(app, AtlasVpnService::class.java)) }; runCatching { SingBoxCore.stop() }
         dbg("disconnect termine, instance=" + (AtlasVpnService.instance != null)); main.post { status = Status.OFF }
     }
