@@ -122,7 +122,7 @@ object AtlasConnectManager {
         if (!ServerSync.ensureRegistered(c)) return "Connexion Internet requise"
         val r = Api.signed("POST", "/v1/ac/activate", JSONObject().put("token", token.trim()))
         return when {
-            r.ok -> { r.json?.optJSONObject("state")?.let { store(it) }; null }
+            r.ok -> { r.json?.optJSONObject("state")?.let { store(it) }; Thread({ runCatching { loadServers(c) } }, "atlas-prefetch").also { it.isDaemon = true }.start(); null }
             r.code == 404 -> "Token invalide"
             r.code == 409 -> "Ce token est déjà utilisé sur un autre appareil"
             r.code == 403 -> "Ce compte est suspendu"
@@ -387,7 +387,32 @@ object AtlasConnectManager {
     }
 
     // ---- appelés par le service VPN ----
-    fun onTunnelUp() { main.post { if (status == Status.CONNECTING) { status = Status.ON; startMonitor() } } }
+    /** « Connecté » n'est affiché que lorsqu'un vrai flux traverse le serveur ; sans réponse en 25 s, un message clair s'affiche et le VPN s'arrête. */
+    fun onTunnelUp() { main.post { if (status == Status.CONNECTING) verifyLink(gen) } }
+
+    private fun verifyLink(g: Int) {
+        Thread({
+            val t0 = SystemClock.elapsedRealtime(); var ok = false; var stop = false
+            while (!ok && !stop && status == Status.CONNECTING && g == gen && SystemClock.elapsedRealtime() - t0 < 25_000L) {
+                ok = if (useCore) probeCore() else outs.isNotEmpty()
+                if (!ok) { try { Thread.sleep(700) } catch (e: InterruptedException) { stop = true } }
+            }
+            if (status == Status.CONNECTING && g == gen) {
+                if (ok) main.post { if (status == Status.CONNECTING && g == gen) { status = Status.ON; startMonitor() } }
+                else fail(friendly("[trafic]"), "[trafic] aucune réponse en 25 s. " + SingBoxCore.lastError + " " + SingBoxCore.logTail())
+            }
+        }, "atlas-verify").also { it.isDaemon = true }.start()
+    }
+
+    /** Test réel : une petite requête HTTP passe par le moteur jusqu'à Internet. */
+    private fun probeCore(): Boolean {
+        val s = SingBoxCore.dial("www.gstatic.com", 80) ?: return false
+        return try {
+            s.soTimeout = 6000
+            s.getOutputStream().write("GET /generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\nConnection: close\r\n\r\n".toByteArray()); s.getOutputStream().flush()
+            (s.getInputStream().bufferedReader().readLine() ?: "").startsWith("HTTP/")
+        } catch (e: Exception) { false } finally { runCatching { s.close() } }
+    }
     fun onFailed(msg: String) = fail(friendly(msg), msg)
     fun onStopped() { runCatching { SingBoxCore.stop() }; stopFreeTimer(); main.post { status = Status.OFF } }
 

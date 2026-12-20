@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atlasglobe.app.connect.AtlasConfig
+import com.atlasglobe.app.connect.AtlasVault
 import com.atlasglobe.app.data.Api
 import com.atlasglobe.app.ui.components.GlobeCanvas
 import com.atlasglobe.app.ui.screens.connect.AcGreen
@@ -63,12 +64,14 @@ data class AsAccount(val id: Int, val label: String, val country: String, val ci
     val hasSsh: Boolean, val links: Map<String, String>?, val ssh: AsSsh?)
 data class AsPlan(val days: Int, val local: Double, val currency: String, val usd: Double)
 data class AsCreated(val id: Int, val label: String, val expiresAt: Long, val host: String, val uuid: String, val password: String,
-    val sshUser: String?, val sshHost: String, val sshPort: Int, val ports: Map<String, Int>, val sni: String, val payload: String, val hostHeader: String)
+    val sshUser: String?, val sshHost: String, val sshPort: Int, val ports: Map<String, Int>, val sni: String, val payload: String, val hostHeader: String, val tls: Boolean = false)
 
+/** Adresse de la page de partage. À remplacer par votre domaine quand vous en aurez un. */
+private const val SHARE_BASE = "http://84.32.26.5:8080"
 private fun tierColor(c: String) = when (c) { "green" -> AcGreen; "yellow" -> Color(0xFFE8B931); else -> Atlas.Alert }
 private fun genPassword(): String {
-    val chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789&#@%"
-    val r = SecureRandom(); return (1..10).map { chars[r.nextInt(chars.length)] }.joinToString("")
+    val chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+    val r = SecureRandom(); return (1..12).map { chars[r.nextInt(chars.length)] }.joinToString("")
 }
 
 object AtlasServersApi {
@@ -95,8 +98,8 @@ object AtlasServersApi {
                 o.optLong("expiresAt"), o.optBoolean("expired"), o.optBoolean("published"), o.optString("sni"), o.optString("payload"), o.optString("hostHeader"),
                 o.optBoolean("hasSsh"), links, ssh) }
     }
-    suspend fun create(nodeId: Int, name: String, host: String): Pair<AsCreated?, String?> = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("node", nodeId).put("name", name); if (host.isNotBlank()) body.put("host", host)
+    suspend fun create(nodeId: Int, name: String, host: String, password: String = ""): Pair<AsCreated?, String?> = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("node", nodeId).put("name", name); if (host.isNotBlank()) body.put("host", host); if (password.isNotBlank()) body.put("password", password)
         val r = Api.signed("POST", "/v1/as/create", body)
         if (!r.ok) return@withContext null to friendlyCreate(r.code, r.json?.optString("error"))
         val o = r.json!!
@@ -104,13 +107,14 @@ object AtlasServersApi {
         val ports = portsObj.keys().asSequence().associateWith { k -> portsObj.getInt(k) }
         AsCreated(o.getInt("id"), o.getString("label"), o.getLong("expiresAt"), o.getString("host"), o.getString("uuid"), o.getString("password"),
             if (o.isNull("sshUser")) null else o.optString("sshUser"), o.optString("sshHost"), o.optInt("sshPort"), ports,
-            o.getString("sni"), o.getString("payload"), o.getString("hostHeader")) to null
+            o.getString("sni"), o.getString("payload"), o.getString("hostHeader"), o.optBoolean("tls", false)) to null
     }
     private fun friendlyCreate(code: Int, err: String?) = when (err) {
         "slots_full" -> "Vous avez atteint votre limite de serveurs actifs pour votre palier. Attendez l'expiration d'un serveur ou invitez plus de filleuls."
         "free_used" -> "Votre essai gratuit sur cet appareil est déjà utilisé. Invitez 5 filleuls actifs pour débloquer plus de serveurs."
         "panel_unreachable" -> "Ce serveur est momentanément injoignable. Réessayez dans un instant."
         "name" -> "Ce nom n'est pas valable (3 à 20 lettres/chiffres, minuscules)."
+        "password" -> "Mot de passe invalide : 6 à 32 lettres ou chiffres, sans espace ni symbole."
         else -> "Création impossible pour le moment. Vérifiez votre connexion et réessayez."
     }
     suspend fun saveConfig(id: Int, sni: String, payload: String, hostHeader: String) = withContext(Dispatchers.IO) {
@@ -215,6 +219,8 @@ private fun HomePage(nodes: List<AsNode>, tier: AsTier?, mine: List<AsAccount>, 
 
 @Composable
 private fun NodeCard(n: AsNode, onClick: () -> Unit) {
+    var shown by remember(n.ratedMbps) { mutableStateOf(n.ratedMbps) }
+    LaunchedEffect(n.id, n.ratedMbps) { while (true) { delay(1400L + (n.id % 5) * 250L); shown = (n.ratedMbps * (0.9f + kotlin.random.Random.nextFloat() * 0.2f)).toInt() } }
     val levelColor = when (n.level) { "eleve" -> Atlas.Alert; "moyen" -> Color(0xFFE8B931); else -> AcGreen }
     val levelText = when (n.level) { "eleve" -> "Trafic élevé"; "moyen" -> "Trafic moyen"; else -> "Trafic faible" }
     Column(Modifier.width(170.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.05f))
@@ -224,7 +230,7 @@ private fun NodeCard(n: AsNode, onClick: () -> Unit) {
         Text(n.country, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Text(n.city, color = Atlas.Grey, fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
-        Text(n.ratedMbps.toString() + " Mbps", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(shown.toString() + " Mbps", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
             Box(Modifier.size(7.dp).clip(CircleShape).background(levelColor)); Spacer(Modifier.width(5.dp))
             Text(levelText, color = levelColor, fontSize = 11.sp)
@@ -290,8 +296,9 @@ private fun CreateAccountPage(node: AsNode, tier: AsTier?, onBack: () -> Unit, b
     var name by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
     var err by remember { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val valid = Regex("^[a-z0-9_]{3,20}$").matches(name.lowercase())
+    val valid = Regex("^[a-z0-9_]{3,20}$").matches(name.lowercase()) && Regex("^[A-Za-z0-9]{6,32}$").matches(pw)
 
     if (busy) { LoadingCreate(); return }
 
@@ -303,6 +310,14 @@ private fun CreateAccountPage(node: AsNode, tier: AsTier?, onBack: () -> Unit, b
                 Text("atlas", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(2.dp))
                 Box(Modifier.weight(1f)) { LineField(name, { name = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(20).lowercase() }, "votrenom") }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Mot de passe", color = Atlas.Grey, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { LineField(pw, { pw = it.filter { c -> c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' }.take(32) }, "6 à 32 lettres ou chiffres") }
+                Spacer(Modifier.width(10.dp))
+                LinkChip("Générer", Icons.Filled.Autorenew) { pw = genPassword() }
             }
             Spacer(Modifier.height(18.dp))
             Text("Un seul compte vous donne accès à la fois : SSH, VLESS, VMess, Trojan et Shadowsocks. Choisissez simplement l'onglet qui vous intéresse une fois créé.",
@@ -317,7 +332,7 @@ private fun CreateAccountPage(node: AsNode, tier: AsTier?, onBack: () -> Unit, b
             WhiteButton("Créer mon compte", valid) {
                 setBusy(true); err = ""
                 scope.launch {
-                    val (c, e) = AtlasServersApi.create(node.id, name, host)
+                    val (c, e) = AtlasServersApi.create(node.id, name, host, pw)
                     setBusy(false)
                     if (c != null) onCreated(c) else err = e ?: "Erreur inconnue"
                 }
@@ -340,11 +355,11 @@ private fun LoadingCreate() {
 
 /** Les cinq onglets (SSH, VLESS, VMESS, Trojan, SS), chacun avec son bloc de configuration et un bouton Copier, comme sur une fiche de panel VPN classique. */
 @Composable
-private fun ConfigTabs(links: Map<String, String>, ssh: AsSsh?, label: String, modifier: Modifier = Modifier) {
+private fun ConfigTabs(links: Map<String, String>, ssh: AsSsh?, label: String, modifier: Modifier = Modifier, scroll: Boolean = true) {
     val tabs = (if (ssh != null) listOf("ssh") else emptyList()) + listOf("vless", "vmess", "trojan", "shadowsocks").filter { links.containsKey(it) }
     var tab by remember(tabs) { mutableStateOf(tabs.firstOrNull() ?: "") }
     val clip = LocalClipboardManager.current
-    Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+    Column((if (scroll) modifier.verticalScroll(rememberScrollState()) else modifier).padding(20.dp)) {
         Text("Vos configurations", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text("Choisissez un protocole", color = Atlas.Grey, fontSize = 12.sp)
@@ -360,21 +375,75 @@ private fun ConfigTabs(links: Map<String, String>, ssh: AsSsh?, label: String, m
         }
         Spacer(Modifier.height(16.dp))
         if (tab == "ssh" && ssh != null) {
-            ConfigBlock("SSH par-dessus WebSocket", "Utilisez l'hôte et le payload avec vos identifiants.") {
-                KV("Hôte", ssh.host); KV("Port", ssh.port.toString()); KV("Utilisateur", ssh.username); KV("Mot de passe", ssh.password)
-                Spacer(Modifier.height(10.dp))
-                MonoBox(ssh.payload)
-                Spacer(Modifier.height(10.dp))
-                LinkChip("Copier les identifiants SSH", Icons.Filled.ContentCopy, Modifier.fillMaxWidth()) {
-                    clip.setText(AnnotatedString("Host: ${ssh.host}\nPort: ${ssh.port}\nUser: ${ssh.username}\nPassword: ${ssh.password}\nPayload: ${ssh.payload}"))
-                }
-            }
+            SshConfigBlock(ssh)
         } else if (tab.isNotEmpty() && links[tab] != null) {
-            ConfigBlock(tab.uppercase() + " (lien prêt à coller)", "Collez ce lien directement dans votre application VPN.") {
-                MonoBox(links[tab]!!)
-                Spacer(Modifier.height(10.dp))
-                LinkChip("Copier le lien " + tab.uppercase(), Icons.Filled.ContentCopy, Modifier.fillMaxWidth()) { clip.setText(AnnotatedString(links[tab]!!)) }
+            ProtectedLink(tab, links[tab]!!)
+        }
+    }
+}
+/** Lien d'un protocole : protégé par défaut (lisible seulement par Atlas Globe) ; le créateur peut le déchiffrer en connaissance de cause. */
+@Composable
+private fun ProtectedLink(tab: String, link: String) {
+    val clip = LocalClipboardManager.current
+    var prot by remember(tab) { mutableStateOf(true) }
+    var dialog by remember { mutableStateOf("") }
+    val shown = remember(link, prot) { if (prot) AtlasVault.seal(link) else link }
+    ConfigBlock(tab.uppercase() + (if (prot) " (protégée)" else " (en clair)"),
+        if (prot) "Seule l'application Atlas Globe peut lire cette configuration." else "Cette configuration n'est plus protégée : copiez-la et utilisez-la où vous voulez.") {
+        MonoBox(shown)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LinkChip("Copier", Icons.Filled.ContentCopy, Modifier.weight(1f)) { clip.setText(AnnotatedString(shown)) }
+            LinkChip(if (prot) "Déchiffrer" else "Chiffrer", if (prot) Icons.Filled.LockOpen else Icons.Filled.Lock, Modifier.weight(1f)) { dialog = if (prot) "dec" else "enc" }
+        }
+    }
+    if (dialog.isNotEmpty()) AlertDialog(onDismissRequest = { dialog = "" }, containerColor = Atlas.Card,
+        title = { Text(if (dialog == "dec") "Déchiffrer cette configuration" else "Chiffrer cette configuration", color = Color.White) },
+        text = { Text(if (dialog == "dec") "Vous pourrez copier la configuration en clair et l'utiliser dans une autre application. Attention : elle ne sera plus protégée, et toute personne qui la reçoit pourra la lire et la copier."
+            else "Une configuration chiffrée ne peut être lue que par l'application Atlas Globe. Elle reste protégée, et seul Atlas Globe peut l'utiliser pour connecter vos clients.", color = Atlas.Grey) },
+        confirmButton = { TextButton({ prot = (dialog == "enc"); dialog = "" }) { Text(if (dialog == "dec") "Déchiffrer quand même" else "Chiffrer", color = AcGreen) } },
+        dismissButton = { TextButton({ dialog = "" }) { Text("Annuler", color = Color.White) } })
+}
+
+private val SSH_MODES = listOf("SSH-Direct", "SSH-Proxy", "SSH-Payload", "SSH-Proxy-Payload", "SSH-TLS", "SSH-TLS-Proxy", "SSH-TLS-Payload", "SSH-TLS-Proxy-Payload", "SSH-DNSTT")
+
+/** Onglet SSH : le client choisit le mode, règle SNI / proxy / payload (le sien ou celui d'Atlas), puis copie sa configuration. */
+@Composable
+private fun SshConfigBlock(ssh: AsSsh) {
+    val clip = LocalClipboardManager.current
+    var mode by remember { mutableStateOf("SSH-Payload") }
+    var menu by remember { mutableStateOf(false) }
+    var port by remember(ssh.port) { mutableStateOf(ssh.port.toString()) }
+    var sni by remember { mutableStateOf("whatsapp.net") }
+    var proxy by remember { mutableStateOf("") }
+    var payload by remember(ssh.payload) { mutableStateOf(ssh.payload) }
+    val tls = mode.contains("TLS"); val usesProxy = mode.contains("Proxy"); val usesPayload = mode.contains("Payload"); val dnstt = mode.endsWith("DNSTT")
+    ConfigBlock("SSH", "Choisissez le protocole, réglez les champs, puis copiez.") {
+        Box {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(10.dp)).clickable { menu = true }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Protocole : " + mode, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.ArrowDropDown, null, tint = Color.White)
             }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Atlas.Card)) {
+                SSH_MODES.forEach { m -> DropdownMenuItem(text = { Text(m, color = Color.White) }, onClick = { mode = m; menu = false }) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        KV("Hôte", ssh.host); KV("Utilisateur", ssh.username); KV("Mot de passe", ssh.password)
+        Spacer(Modifier.height(10.dp))
+        LineField(port, { port = it.filter { c -> c.isDigit() }.take(5) }, "Port")
+        if (tls) { Spacer(Modifier.height(10.dp)); LineField(sni, { sni = it.take(200) }, "SNI (ex. whatsapp.net)") }
+        if (usesProxy) { Spacer(Modifier.height(10.dp)); LineField(proxy, { proxy = it.take(200) }, "Proxy (hôte:port)") }
+        if (usesPayload) { Spacer(Modifier.height(10.dp)); LineField(payload, { payload = it.take(2000) }, "Payload (collez le vôtre ici)") }
+        if (dnstt) Text("DNSTT demande un serveur DNS dédié : pas encore disponible sur ce serveur.", color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(10.dp))
+        LinkChip("Copier cette configuration SSH", Icons.Filled.ContentCopy, Modifier.fillMaxWidth()) {
+            val t = StringBuilder("Mode: " + mode + "\nHost: " + ssh.host + "\nPort: " + port + "\nUser: " + ssh.username + "\nPassword: " + ssh.password)
+            if (tls) t.append("\nSNI: " + sni)
+            if (usesProxy) t.append("\nProxy: " + proxy)
+            if (usesPayload) t.append("\nPayload: " + payload)
+            clip.setText(AnnotatedString(t.toString()))
         }
     }
 }
@@ -409,18 +478,23 @@ private fun ResultPage(c: AsCreated, onBack: () -> Unit) {
                 Column {
                     Row { Text("✓ ", color = AcGreen, fontSize = 15.sp); Text("Compte créé avec succès", color = AcGreen, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                     Spacer(Modifier.height(10.dp))
-                    KV("Nom", c.label); KV("Hôte", c.host); KV("Validité", "jusqu'au " + day(c.expiresAt))
+                    KV("Nom", c.label); KV("Hôte", c.host); KV("Mot de passe", c.password); KV("Validité", "jusqu'au " + day(c.expiresAt))
                     if (c.sshUser == null) Text("SSH non proposé sur ce serveur pour le moment.", color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                 }
             }
             Spacer(Modifier.height(20.dp))
             Text("Réglages (modifiables avant de publier)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            LineField(sni, { sni = it; saved = false }, "SNI")
+            if (c.tls) LineField(sni, { sni = it; saved = false }, "SNI")
+            else Text("SNI : inactif pour l'instant (ce serveur n'a pas encore de TLS). Le Host ci-dessous est utilisé.", color = Atlas.Grey, fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
             LineField(hostHeader, { hostHeader = it; saved = false }, "Host")
             Spacer(Modifier.height(10.dp))
             LineField(payload, { payload = it; saved = false }, "Payload")
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                payloadPresets(hostHeader.ifBlank { "whatsapp.net" }).forEach { (n, p) -> LinkChip("Payload " + n, Icons.Filled.Autorenew, Modifier.weight(1f)) { payload = p; saved = false } }
+            }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LinkChip("Régénérer par défaut", Icons.Filled.Autorenew, Modifier.weight(1f)) {
@@ -431,7 +505,7 @@ private fun ResultPage(c: AsCreated, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(22.dp))
-            ConfigTabs(links, ssh, c.label)
+            ConfigTabs(links, ssh, c.label, scroll = false)
             Spacer(Modifier.height(10.dp))
             WhiteButton("Publier dans Atlas Connect", true) { showPublish = true }
             Spacer(Modifier.height(10.dp))
@@ -444,16 +518,21 @@ private fun ResultPage(c: AsCreated, onBack: () -> Unit) {
 @Composable private fun KV(k: String, v: String) {
     Row(Modifier.padding(vertical = 2.dp)) { Text(k + " : ", color = Atlas.Grey, fontSize = 13.sp); Text(v, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
 }
+private fun payloadPresets(h: String): List<Pair<String, String>> = listOf(
+    "simple" to "GET / HTTP/1.1[crlf]Host: $h[crlf]Upgrade: websocket[crlf][crlf]",
+    "renforcé" to "GET / HTTP/1.1[crlf]Host: $h[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf]User-Agent: [ua][crlf][crlf]"
+)
 private fun smartDefaultsLocal(): Triple<String, String, String> {
     val h = "whatsapp.net"; return Triple(h, h, "GET / HTTP/1.1[crlf]Host: $h[crlf]Upgrade: websocket[crlf][crlf]")
 }
 private fun buildAllLinksLocal(c: AsCreated, sni: String, hostHeader: String): Map<String, String> {
-    fun qp(proto: String) = "type=ws&host=" + hostHeader + "&path=%2Fatlas-" + proto + "&sni=" + sni + "&security=tls"
+    val tlsOn = c.tls && sni.isNotBlank()
+    fun qp(proto: String) = "type=ws&host=" + hostHeader + "&path=%2Fatlas-" + proto + (if (tlsOn) "&sni=" + sni + "&security=tls" else "&security=none")
     val out = HashMap<String, String>()
-    c.ports["vless"]?.let { out["vless"] = "vless://" + c.uuid + "@" + c.host + ":" + it + "?" + qp("vless") + "&flow=xtls-rprx-vision#" + c.label }
+    c.ports["vless"]?.let { out["vless"] = "vless://" + c.uuid + "@" + c.host + ":" + it + "?" + qp("vless") + "#" + c.label }
     c.ports["trojan"]?.let { out["trojan"] = "trojan://" + c.password + "@" + c.host + ":" + it + "?" + qp("trojan") + "#" + c.label }
     c.ports["vmess"]?.let { p -> val j = org.json.JSONObject().put("v", "2").put("ps", c.label).put("add", c.host).put("port", p)
-        .put("id", c.uuid).put("net", "ws").put("path", "/atlas-vmess").put("host", hostHeader).put("tls", "tls").put("sni", sni)
+        .put("id", c.uuid).put("net", "ws").put("path", "/atlas-vmess").put("host", hostHeader).put("tls", if (tlsOn) "tls" else "").put("sni", if (tlsOn) sni else "")
         out["vmess"] = "vmess://" + android.util.Base64.encodeToString(j.toString().toByteArray(), android.util.Base64.NO_WRAP) }
     c.ports["shadowsocks"]?.let { out["shadowsocks"] = "ss://" + android.util.Base64.encodeToString(("aes-256-gcm:" + c.password).toByteArray(), android.util.Base64.NO_WRAP) + "@" + c.host + ":" + it + "#" + c.label }
     return out
@@ -530,7 +609,7 @@ private fun ReferralPage(onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             WhiteButton("Partager mon code", code.isNotEmpty()) {
                 val i = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, "Rejoins Atlas Globe avec mon code $code et profite d'Atlas Connect : https://atlasglobe.itch.io/atlas-globe")
+                    .putExtra(Intent.EXTRA_TEXT, "Découvre les serveurs Atlas Globe et crée le tien : $SHARE_BASE/s/$code (code de parrainage : $code)")
                 ctx.startActivity(Intent.createChooser(i, null))
             }
             Spacer(Modifier.height(24.dp))

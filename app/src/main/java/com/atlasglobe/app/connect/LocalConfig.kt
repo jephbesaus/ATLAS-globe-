@@ -19,7 +19,7 @@ object LocalConfig {
     private val FP_OK = setOf("chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized")
 
     fun parse(input: String): Result? {
-        val text = input.trim()
+        val text = (AtlasVault.open(input) ?: input).trim()
         if (text.isEmpty()) return null
         val outs = ArrayList<JSONObject>()
         if (text.startsWith("{") || text.startsWith("[")) runCatching { fromJson(text, outs) }

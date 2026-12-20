@@ -91,6 +91,8 @@ private fun TokenStage(welcome: Boolean, setWelcome: (Boolean) -> Unit) {
 @Composable
 private fun HomeStage(onOpenChat: (String) -> Unit) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val m = AtlasConnectManager
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(m.status) { if (m.status == Status.ON) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
     var page by remember { mutableStateOf("home") }
     var iso by remember { mutableStateOf("") }
     var tick by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -108,6 +110,7 @@ private fun HomeStage(onOpenChat: (String) -> Unit) {
         if (!s.free && !paid()) { toast("Serveur payant : choisissez un tarif pour l'utiliser"); page = "tariffs" } else page = "home"
     }
     fun power() {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         if (m.status == Status.ON || m.status == Status.CONNECTING) { scope.launch(Dispatchers.IO) { m.disconnect() }; return }
         val s = m.state ?: return
         if (m.selected == null && m.servers.isNotEmpty()) m.select(m.servers.firstOrNull { it.free || paid() } ?: m.servers.first())   // un seul clic suffit : un serveur est choisi d'office
