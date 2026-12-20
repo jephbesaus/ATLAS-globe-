@@ -122,8 +122,8 @@ object AtlasServersApi {
     }
     suspend fun reveal(id: Int) = withContext(Dispatchers.IO) { Api.signed("POST", "/v1/as/account/$id/reveal", JSONObject()).ok }
     suspend fun delete(id: Int) = withContext(Dispatchers.IO) { Api.signed("POST", "/v1/as/account/$id/delete", JSONObject()).ok }
-    suspend fun publish(id: Int, country: String, operator: String, protocol: String): Boolean = withContext(Dispatchers.IO) {
-        Api.signed("POST", "/v1/as/account/$id/publish", JSONObject().put("country", country).put("operator", operator).put("protocol", protocol)).ok
+    suspend fun publish(id: Int, country: String, operator: String, protocol: String, access: String = "free"): Boolean = withContext(Dispatchers.IO) {
+        Api.signed("POST", "/v1/as/account/$id/publish", JSONObject().put("country", country).put("operator", operator).put("protocol", protocol).put("access", access)).ok
     }
     suspend fun prices(): Pair<String, List<AsPlan>> = withContext(Dispatchers.IO) {
         val r = Api.signed("GET", "/v1/as/prices", null); val o = r.json ?: return@withContext "" to emptyList()
@@ -489,6 +489,16 @@ private fun ResultPage(c: AsCreated, onBack: () -> Unit) {
             else Text("SNI : inactif pour l'instant (ce serveur n'a pas encore de TLS). Le Host ci-dessous est utilisé.", color = Atlas.Grey, fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
             LineField(hostHeader, { hostHeader = it; saved = false }, "Host")
+            Spacer(Modifier.height(8.dp))
+            Text("Hôtes à tester avec votre SIM (le résultat dépend de l'opérateur) :", color = Atlas.Grey, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("WhatsApp" to "whatsapp.net", "Facebook" to "free.facebook.com").forEach { (n, h) -> LinkChip(n, Icons.Filled.Autorenew, Modifier.weight(1f)) { hostHeader = h; saved = false } }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("Facebook 0" to "0.facebook.com", "Telegram" to "telegram.org").forEach { (n, h) -> LinkChip(n, Icons.Filled.Autorenew, Modifier.weight(1f)) { hostHeader = h; saved = false } }
+            }
             Spacer(Modifier.height(10.dp))
             LineField(payload, { payload = it; saved = false }, "Payload")
             Spacer(Modifier.height(10.dp))
@@ -541,6 +551,7 @@ private fun buildAllLinksLocal(c: AsCreated, sni: String, hostHeader: String): M
 private fun PublishDialog(accountId: Int, onDismiss: () -> Unit, onDone: () -> Unit) {
     var country by remember { mutableStateOf("") }
     var operator by remember { mutableStateOf("") }
+    var paid by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     AlertDialog(onDismissRequest = onDismiss, containerColor = Atlas.Card,
         title = { Text("Publier dans Atlas Connect", color = Color.White) },
@@ -552,10 +563,19 @@ private fun PublishDialog(accountId: Int, onDismiss: () -> Unit, onDone: () -> U
                 Spacer(Modifier.height(10.dp))
                 LineField(operator, { operator = it.take(30) }, "Opérateur (ex. Orange, Vodacom)")
                 Spacer(Modifier.height(10.dp))
+                Text("Accès pour les clients", color = Color.White, fontSize = 13.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LinkChip(if (!paid) "✓ Gratuit" else "Gratuit", Icons.Filled.Autorenew, Modifier.weight(1f)) { paid = false }
+                    LinkChip(if (paid) "✓ Payant" else "Payant", Icons.Filled.Autorenew, Modifier.weight(1f)) { paid = true }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Les tarifs sont fixés par Atlas : vous choisissez seulement gratuit ou payant.", color = Atlas.Grey, fontSize = 11.sp)
+                Spacer(Modifier.height(10.dp))
                 Text("Protocole publié : VLESS (le plus rapide et le plus discret)", color = Atlas.Grey, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton({ scope.launch { if (AtlasServersApi.publish(accountId, country, operator, "vless")) onDone() } }, enabled = country.length == 2) { Text("Publier", color = AcGreen) } },
+        confirmButton = { TextButton({ scope.launch { if (AtlasServersApi.publish(accountId, country, operator, "vless", if (paid) "paid" else "free")) onDone() } }, enabled = country.length == 2) { Text("Publier", color = AcGreen) } },
         dismissButton = { TextButton(onDismiss) { Text("Annuler", color = Color.White) } })
 }
 

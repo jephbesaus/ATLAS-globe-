@@ -399,9 +399,13 @@ object AtlasConnectManager {
             }
             if (status == Status.CONNECTING && g == gen) {
                 if (ok) main.post { if (status == Status.CONNECTING && g == gen) { status = Status.ON; startMonitor() } }
-                else fail(friendly("[trafic]"), "[trafic] aucune réponse en 25 s. " + SingBoxCore.lastError + " " + SingBoxCore.logTail())
             }
         }, "atlas-verify").also { it.isDaemon = true }.start()
+        // Garde-fou : quoi qu'il arrive, la connexion s'arrête après 25 s sans réponse.
+        Thread({
+            try { Thread.sleep(25_000L) } catch (e: InterruptedException) { }
+            if (status == Status.CONNECTING && g == gen) fail(friendly("[trafic]"), "[trafic] délai de 25 s dépassé. " + SingBoxCore.lastError + " " + SingBoxCore.logTail())
+        }, "atlas-watchdog").also { it.isDaemon = true }.start()
     }
 
     /** Test réel : une petite requête HTTP passe par le moteur jusqu'à Internet. */
