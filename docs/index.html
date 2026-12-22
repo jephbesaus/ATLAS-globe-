@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=900">
+<title>Atlas Globe : la connectivité pensée pour les réalités d’ici</title>
+<meta name="description" content="Atlas Globe est une plateforme de connectivité née en République démocratique du Congo : VPN, serveurs et publications dans une seule application.">
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--muted:#a6a6a6;--line:#262626}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:#000;color:#fff;min-width:900px;font:400 18px/1.65 Sora,system-ui,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1040px;margin-inline:auto;padding-inline:28px}
+.top{position:sticky;top:0;z-index:5;background:rgba(0,0,0,.94);border-bottom:1px solid var(--line)}
+.bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:20px;padding-block:14px}
+.bar .pill{justify-self:end}
+.logo{display:flex;align-items:center;gap:10px;margin-right:auto;font-weight:800;color:#fff;text-decoration:none}
+.logo svg{width:34px;height:34px}
+nav a{color:var(--muted);text-decoration:none;font-size:.8rem;margin-inline:10px}
+nav a:hover{color:#fff}
+.pill{display:inline-block;background:#fff;color:#000;font:700 .85rem Sora,sans-serif;border:0;border-radius:999px;padding:12px 22px;cursor:pointer;text-decoration:none;text-align:center}
+.pill:hover{background:#ddd}
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:24px;align-items:center;padding-block:72px 88px}
+h1{font-size:6.6rem;line-height:1;font-weight:800;letter-spacing:-.04em;margin:0 0 20px}
+.lead{max-width:30em;margin:0 0 32px;color:var(--muted);font-size:1.05rem}
+.globe{display:block;width:100%;height:auto}
+.dl{display:inline-block;background:#fff;color:#000;font:800 1.25rem Sora,sans-serif;border-radius:999px;padding:22px 46px;text-decoration:none;animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,255,255,.55)}70%{box-shadow:0 0 0 26px rgba(255,255,255,0)}100%{box-shadow:0 0 0 0 rgba(255,255,255,0)}}
+.note{color:var(--muted);font-size:.8rem;margin:18px 0 0}
+.block{padding-block:64px;border-top:1px solid var(--line)}
+h2{font-size:2.2rem;line-height:1.15;letter-spacing:-.02em;margin:0 0 20px;max-width:18em}
+h3{font-size:1.1rem;margin:0 0 8px}
+p{margin:0 0 16px}
+.muted{color:var(--muted);max-width:40em}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);margin-top:28px;border-top:1px solid var(--line)}
+.col{padding:24px 24px 0 0}
+.col p{color:var(--muted);font-size:.9rem}
+.pays{columns:4;gap:20px;list-style:none;padding:0;margin:0 0 28px;color:#ddd;font-size:.9rem}
+.pays li{padding:3px 0}
+.servers{display:grid;grid-template-columns:repeat(2,minmax(0,340px));gap:24px;margin-top:28px}
+.srv{display:flex;flex-direction:column;border:1px solid #333;background:#0d0d0d;border-radius:28px;padding:28px}
+.flag{font-size:3rem;line-height:1;margin-bottom:16px}
+.srv h3{font-size:1.6rem;margin:0}
+.city{color:var(--muted);font-weight:700;margin-bottom:22px}
+.speed{font-size:2rem;font-weight:800;margin-bottom:8px}
+.state{display:flex;align-items:center;gap:10px;font-weight:700;margin-bottom:22px}
+.state i{width:12px;height:12px;border-radius:50%;background:#fff}
+.quota{color:var(--muted);font-weight:700;font-size:.85rem;margin-bottom:10px}
+.track{height:8px;background:#222;border-radius:8px;margin-bottom:24px}
+.track b{display:block;width:1%;min-width:8px;height:100%;background:#fff;border-radius:8px}
+dialog{background:#0a0a0a;color:#fff;border:1px solid #444;border-radius:24px;padding:0;width:min(480px,92%)}
+dialog::backdrop{background:rgba(0,0,0,.78)}
+.in{padding:32px}
+.in h2{font-size:1.5rem}
+.choices{display:grid;gap:12px;margin:20px 0}
+.x{background:none;border:0;color:var(--muted);font:inherit;font-size:.85rem;cursor:pointer;padding:6px 0}
+footer{border-top:1px solid var(--line);padding-block:32px 48px;color:var(--muted);font-size:.8rem}
+a:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){.dl{animation:none}html{scroll-behavior:auto}}
+.parrain{display:flex;gap:20px;align-items:center;justify-content:space-between;border:1px solid #fff;border-radius:20px;padding:16px 24px;margin-top:20px}
+.parrain[hidden]{display:none}
+.parrain p{margin:0}
+</style>
+</head>
+<body>
+<header class="top">
+ <div class="wrap bar">
+  <a class="logo" href="#haut"><svg viewBox="0 0 40 40" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><circle cx="20" cy="20" r="17"/><ellipse cx="20" cy="20" rx="7" ry="17"/><path d="M3 20h34M6 11h28M6 29h28"/></svg>Atlas Globe</a>
+  <nav><a href="#application">Application</a><a href="#pays">Pays</a><a href="#serveurs">Serveurs</a></nav>
+  <button class="pill" data-open="contact">Contacter l’équipe</button>
+ </div>
+</header>
+<div class="parrain wrap" id="parrain" hidden><p>Ton code de parrainage : <strong id="pcode"></strong>. Entre-le quand tu crées ton compte Atlas Globe.</p><button class="pill" id="copier">Copier le code</button></div>
+
+<main id="haut">
+ <section class="hero wrap">
+  <div>
+   <h1>Atlas<br>Globe</h1>
+   <p class="lead">Atlas Globe est une plateforme de connectivité née en République démocratique du Congo. Elle permet de communiquer sans Internet, de partager une connexion avec ses voisins, d’activer une eSIM dans 203 destinations et de naviguer avec un VPN international, depuis une seule application.</p>
+   <p><a class="dl" href="https://atlasglobe.duckdns.org:8443/pub/AtlasGlobe.apk" download="AtlasGlobe.apk" rel="noopener">Télécharger l’application</a></p>
+   <p class="note">Pour Android. Le fichier pèse environ 80 Mo, il se télécharge en arrière-plan puis Android propose de l’installer.</p>
+  </div>
+  <svg class="globe" viewBox="0 0 520 520" role="img" aria-label="Atlas Globe">
+   <g fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.3">
+    <circle cx="260" cy="260" r="200" stroke-opacity=".95" stroke-width="2"/>
+    <ellipse cx="260" cy="439.1" rx="51.8" ry="19.4"/>
+    <ellipse cx="260" cy="402.1" rx="128.6" ry="48.2"/>
+    <ellipse cx="260" cy="338.4" rx="181.3" ry="67.9"/>
+    <ellipse cx="260" cy="260.0" rx="200.0" ry="74.9"/>
+    <ellipse cx="260" cy="181.6" rx="181.3" ry="67.9"/>
+    <ellipse cx="260" cy="117.9" rx="128.6" ry="48.2"/>
+    <ellipse cx="260" cy="80.9" rx="51.8" ry="19.4"/>
+    <ellipse cx="260" cy="260" rx="200.0" ry="0.2" transform="rotate(90.0 260 260)"/>
+    <ellipse cx="260" cy="260" rx="200.0" ry="92.7" transform="rotate(77.8 260 260)"/>
+    <ellipse cx="260" cy="260" rx="200.0" ry="160.6" transform="rotate(57.0 260 260)"/>
+    <ellipse cx="260" cy="260" rx="200.0" ry="185.4" transform="rotate(0.0 260 260)"/>
+    <ellipse cx="260" cy="260" rx="200.0" ry="160.6" transform="rotate(-57.0 260 260)"/>
+    <ellipse cx="260" cy="260" rx="200.0" ry="92.7" transform="rotate(-77.8 260 260)"/>
+    <ellipse cx="260" cy="260" rx="238" ry="70" transform="rotate(-25 260 260)" stroke-opacity=".45"/>
+    <ellipse cx="260" cy="260" rx="226" ry="110" transform="rotate(38 260 260)" stroke-opacity=".3"/>
+   </g>
+   <g fill="#fff"><rect x="410.7" y="138.2" width="18" height="6" transform="rotate(-25 419.7 141.2)"/><circle cx="71.9" cy="182.8" r="5"/><circle cx="170" cy="190" r="4"/><circle cx="330" cy="150" r="4"/><circle cx="352" cy="330" r="4"/></g>
+   <text x="260" y="278" text-anchor="middle" font-family="Sora,system-ui,sans-serif" font-weight="800" font-size="54" letter-spacing="-1.5" fill="#fff" stroke="#000" stroke-width="18" stroke-linejoin="round" paint-order="stroke">Atlas Globe</text>
+  </svg>
+ </section>
+
+ <section class="block wrap" id="application">
+  <h2>Une plateforme pensée pour les réalités d’ici</h2>
+  <p class="muted">Dans beaucoup de quartiers, Internet coûte cher, se coupe souvent ou n’arrive tout simplement pas. Pourtant, chacun veut rester en contact avec ses proches, son église, son école et son commerce. Atlas Globe a été créée pour que personne ne soit isolé parce qu’il n’a plus de mégas.</p>
+  <p class="muted">Notre démarche est progressive : nous avançons quartier par quartier, d’abord à Panzi et à Bukavu, puis dans toute la RDC, puis dans d’autres pays. Le projet est congolais dans son origine et sans frontière dans son ambition.</p>
+  <div class="cols">
+   <div class="col"><h3>Publications</h3><p>Regarde et publie des vidéos dans l’application, et réagis avec les « j’aime ».</p></div>
+   <div class="col"><h3>Serveurs</h3><p>Crée et gère tes serveurs depuis ton téléphone, ou ajoute ta propre configuration.</p></div>
+   <div class="col"><h3>VPN</h3><p>Connecte-toi en un appui à un serveur du pays de ton choix. Du temps de connexion est offert.</p></div>
+  </div>
+ </section>
+
+ <section class="block wrap" id="pays">
+  <h2>Disponible en Afrique, en Asie et en Europe</h2>
+  <p class="muted">Atlas Globe est international. Voici les pays où l’application est disponible :</p>
+  <h3>Afrique (54 pays)</h3>
+  <ul class="pays"><li>Afrique du Sud</li><li>Algérie</li><li>Angola</li><li>Bénin</li><li>Botswana</li><li>Burkina Faso</li><li>Burundi</li><li>Cameroun</li><li>Cap-Vert</li><li>Centrafrique</li><li>Comores</li><li>Congo-Brazzaville</li><li>RD Congo</li><li>Côte d’Ivoire</li><li>Djibouti</li><li>Égypte</li><li>Érythrée</li><li>Eswatini</li><li>Éthiopie</li><li>Gabon</li><li>Gambie</li><li>Ghana</li><li>Guinée</li><li>Guinée-Bissau</li><li>Guinée équatoriale</li><li>Kenya</li><li>Lesotho</li><li>Libéria</li><li>Libye</li><li>Madagascar</li><li>Malawi</li><li>Mali</li><li>Maroc</li><li>Maurice</li><li>Mauritanie</li><li>Mozambique</li><li>Namibie</li><li>Niger</li><li>Nigeria</li><li>Ouganda</li><li>Rwanda</li><li>Sao Tomé-et-Principe</li><li>Sénégal</li><li>Seychelles</li><li>Sierra Leone</li><li>Somalie</li><li>Soudan</li><li>Soudan du Sud</li><li>Tanzanie</li><li>Tchad</li><li>Togo</li><li>Tunisie</li><li>Zambie</li><li>Zimbabwe</li></ul>
+  <h3>Asie</h3>
+  <ul class="pays"><li>Pakistan</li><li>Inde</li><li>Bangladesh</li><li>Sri Lanka</li><li>Népal</li><li>Indonésie</li><li>Philippines</li><li>Vietnam</li><li>Thaïlande</li><li>Malaisie</li><li>Singapour</li><li>Japon</li><li>Corée du Sud</li><li>Émirats arabes unis</li><li>Arabie saoudite</li><li>Turquie</li><li>Liban</li></ul>
+  <h3>Europe et Amériques</h3>
+  <ul class="pays"><li>France</li><li>Belgique</li><li>Allemagne</li><li>Royaume-Uni</li><li>Pays-Bas</li><li>Suisse</li><li>Italie</li><li>Espagne</li><li>Portugal</li><li>États-Unis</li><li>Canada</li><li>Brésil</li></ul>
+  <p class="muted">Ton pays n’est pas dans la liste ? Passe une commande : il sera ajouté à Atlas Globe.</p>
+  <button class="pill" data-open="contact">Passer une commande</button>
+ </section>
+
+ <section class="block wrap">
+  <h2>Reste connecté partout, à petit prix</h2>
+  <p class="muted">Avec Atlas Globe, ta connexion Internet passe par l’application : tu profites de rester connecté partout, sans dépenser plus que nécessaire.</p>
+  <a class="pill" href="https://atlasglobe.duckdns.org:8443/pub/AtlasGlobe.apk" download="AtlasGlobe.apk" rel="noopener">Télécharger l’application</a>
+ </section>
+
+ <section class="block wrap" id="serveurs">
+  <h2>Serveurs disponibles</h2>
+  <p class="muted">Voici les serveurs d’Atlas Globe. La création de ton serveur se fait dans l’application.</p>
+  <div class="servers" id="liste">
+   <div class="srv"><div class="flag">🇨🇩</div><h3>CD</h3><div class="city">Bukavu</div><div class="speed">108 Mbps</div><div class="state"><i></i>Trafic faible</div><div class="quota">0 / 1200 Go cette semaine</div><div class="track"><b></b></div><button class="pill" data-open="creer" data-name="Bukavu">Créer mon serveur</button></div>
+   <div class="srv"><div class="flag">🇫🇷</div><h3>FR</h3><div class="city">Paris</div><div class="speed">99 Mbps</div><div class="state"><i></i>Trafic faible</div><div class="quota">0 / 1200 Go cette semaine</div><div class="track"><b></b></div><button class="pill" data-open="creer" data-name="Paris">Créer mon serveur</button></div>
+  </div>
+ </section>
+</main>
+
+<footer class="wrap">Atlas Globe, une plateforme née en République démocratique du Congo.</footer>
+
+<dialog id="contact"><div class="in">
+ <h2>Contacter l’équipe</h2>
+ <p class="muted">Choisis où tu veux nous rejoindre.</p>
+ <div class="choices">
+  <a class="pill" href="https://t.me/mondeconnecte" target="_blank" rel="noopener">Canal Telegram</a>
+  <a class="pill" href="https://whatsapp.com/channel/0029VbEAwT8Dp2Q6V6KgfX38" target="_blank" rel="noopener">Canal WhatsApp</a>
+ </div>
+ <button class="x" data-close>Fermer</button>
+</div></dialog>
+
+<dialog id="creer"><div class="in">
+ <h2 id="ct">Créer mon serveur</h2>
+ <p class="muted">La création se fait dans l’application. Télécharge-la, ouvre l’espace serveur et suis les étapes.</p>
+ <div class="choices"><a class="pill" href="https://atlasglobe.duckdns.org:8443/pub/AtlasGlobe.apk" download="AtlasGlobe.apk" rel="noopener">Télécharger l’application</a></div>
+ <button class="x" data-close>Fermer</button>
+</div></dialog>
+
+<script>
+(function(){
+  var NODES_URL='https://atlasglobe.duckdns.org:8443/pub/nodes.json';
+  var LV={bas:'Trafic faible',moyen:'Trafic moyen',eleve:'Trafic élevé'};
+  function el(t,c,x){var n=document.createElement(t);if(c)n.className=c;if(x!=null)n.textContent=x;return n;}
+  function card(n){
+    var s=el('div','srv');
+    s.appendChild(el('div','flag',n.flag||''));
+    s.appendChild(el('h3',null,n.country));
+    s.appendChild(el('div','city',n.city));
+    s.appendChild(el('div','speed',n.mbps+' Mbps'));
+    var st=el('div','state');st.appendChild(document.createElement('i'));st.appendChild(document.createTextNode(LV[n.level]||LV.bas));s.appendChild(st);
+    s.appendChild(el('div','quota',n.used+' / '+n.cap+' Go cette semaine'));
+    var t=el('div','track'),b=document.createElement('b');b.style.width=(n.cap>0?Math.min(100,n.used/n.cap*100):0)+'%';t.appendChild(b);s.appendChild(t);
+    var btn=el('button','pill','Créer mon serveur');btn.setAttribute('data-open','creer');btn.setAttribute('data-name',n.city);s.appendChild(btn);
+    return s;
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-open]');
+    if(b){var d=document.getElementById(b.dataset.open);if(b.dataset.name){document.getElementById('ct').textContent='Créer mon serveur '+b.dataset.name;}d.showModal();return;}
+    if(e.target.tagName==='DIALOG'){e.target.close();}
+    else if(e.target.hasAttribute&&e.target.hasAttribute('data-close')){e.target.closest('dialog').close();}
+  });
+  fetch(NODES_URL,{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(j){
+    if(!j.nodes||!j.nodes.length)return;
+    var box=document.getElementById('liste');box.textContent='';
+    j.nodes.forEach(function(n){box.appendChild(card(n));});
+  }).catch(function(){});
+  var m=/^[A-F0-9]{8}$/.exec((new URLSearchParams(location.search).get('code')||'').toUpperCase());
+  if(m){
+    document.getElementById('pcode').textContent=m[0];
+    document.getElementById('parrain').hidden=false;
+    var cp=document.getElementById('copier');
+    cp.addEventListener('click',function(){
+      if(navigator.clipboard){navigator.clipboard.writeText(m[0]).then(function(){cp.textContent='Code copié';});}
+    });
+  }
+})();
+</script>
+</body>
+</html>
