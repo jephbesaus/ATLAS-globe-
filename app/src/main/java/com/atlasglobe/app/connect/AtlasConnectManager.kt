@@ -292,12 +292,12 @@ object AtlasConnectManager {
      * Dès qu'une configuration est reçue (ou, sans réseau, la dernière connue d'un abonné), le tunnel s'ouvre et l'état passe à « Connecté » :
      * le moteur démarre ensuite en arrière-plan et réessaie seul, sans jamais couper la connexion affichée.
      */
-    @Volatile private var userStop = false
+    @Volatile private var userStop = false; @Volatile private var retried = false; @Volatile private var lastCtx: Context? = null; @Volatile private var lastServer: AcServer? = null
     fun connect(c: Context, server: AcServer? = selected) {
         init(c)
         if (status != Status.OFF) return
         TunnelStats.rx = 0L; TunnelStats.tx = 0L
-        userStop = false; main.post { status = Status.CONNECTING; message = ""; rxBytes = 0L; txBytes = 0L; downMbps = 0f; upMbps = 0f; pingMs = -1; serverHost = "" }
+        userStop = false; lastCtx = c; lastServer = server; main.post { status = Status.CONNECTING; message = ""; rxBytes = 0L; txBytes = 0L; downMbps = 0f; upMbps = 0f; pingMs = -1; serverHost = "" }
         dbg("connect: debut"); main.postDelayed({ if (status == Status.CONNECTING) fail("Connexion impossible. Réessayez dans un instant.", "[cfg] delai 30 s depasse") }, 30_000)
         val st0 = state
         var cfg: JSONArray? = null; var pm = 0L; var fm = 0L
@@ -400,13 +400,23 @@ object AtlasConnectManager {
                 if (!ok) { try { Thread.sleep(700) } catch (e: InterruptedException) { stop = true } }
             }
             if (status == Status.CONNECTING && g == gen) {
-                if (ok) main.post { if (status == Status.CONNECTING && g == gen) { status = Status.ON; startMonitor() } }
+                if (ok) main.post { if (status == Status.CONNECTING && g == gen) { retried = false; status = Status.ON; startMonitor() } }
             }
         }, "atlas-verify").also { it.isDaemon = true }.start()
         // Garde-fou : quoi qu'il arrive, la connexion s'arrête après 25 s sans réponse.
         Thread({
             try { Thread.sleep(25_000L) } catch (e: InterruptedException) { }
-            if (status == Status.CONNECTING && g == gen) fail(friendly("[trafic]"), "[trafic] délai de 25 s dépassé. " + SingBoxCore.lastError + " " + SingBoxCore.logTail())
+            if (status == Status.CONNECTING && g == gen) {
+                val rc = lastCtx
+                if (!retried && rc != null) {
+                    retried = true
+                    dbg("trafic : pas de reponse apres 25 s, nouvel essai automatique")
+                    main.post { disconnect(); main.postDelayed({ connect(rc, lastServer) }, 1500) }
+                } else {
+                    retried = false
+                    fail(friendly("[trafic]"), "[trafic] délai de 25 s dépassé. " + SingBoxCore.lastError + " " + SingBoxCore.logTail())
+                }
+            }
         }, "atlas-watchdog").also { it.isDaemon = true }.start()
     }
 

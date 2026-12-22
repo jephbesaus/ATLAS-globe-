@@ -67,7 +67,7 @@ data class AsCreated(val id: Int, val label: String, val expiresAt: Long, val ho
     val sshUser: String?, val sshHost: String, val sshPort: Int, val ports: Map<String, Int>, val sni: String, val payload: String, val hostHeader: String, val tls: Boolean = false)
 
 /** Adresse de la page de partage. À remplacer par votre domaine quand vous en aurez un. */
-private const val SHARE_BASE = "http://84.32.26.5:8080"
+private const val SHARE_BASE = "https://atlas-globe.devs.surf"
 private fun tierColor(c: String) = when (c) { "green" -> AcGreen; "yellow" -> Color(0xFFE8B931); else -> Atlas.Alert }
 private fun genPassword(): String {
     val chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
@@ -629,7 +629,7 @@ private fun ReferralPage(onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             WhiteButton("Partager mon code", code.isNotEmpty()) {
                 val i = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, "Découvre les serveurs Atlas Globe et crée le tien : $SHARE_BASE/s/$code (code de parrainage : $code)")
+                    .putExtra(Intent.EXTRA_TEXT, "Découvre les serveurs Atlas Globe et crée le tien : $SHARE_BASE/?code=$code (code de parrainage : $code)")
                 ctx.startActivity(Intent.createChooser(i, null))
             }
             Spacer(Modifier.height(24.dp))
