@@ -275,7 +275,7 @@ private fun AccountDetailsDialog(a: AsAccount, onClose: () -> Unit) {
                 Text(a.label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Icon(Icons.Filled.Close, "Fermer", tint = Color.White, modifier = Modifier.clickable { onClose() })
             }
-            ConfigTabs(a.links ?: emptyMap(), a.ssh, a.label, Modifier.weight(1f), accountId = a.id, savedSni = a.sni, savedHost = a.hostHeader)
+            ConfigTabs(a.links ?: emptyMap(), a.ssh, a.label, Modifier.weight(1f))
         }
     }
 }
@@ -353,13 +353,12 @@ private fun LoadingCreate() {
     }
 }
 
-/** Les cinq onglets (SSH, VLESS, VMESS, Trojan, SS), chacun avec son bloc de configuration et un bouton Copier, comme sur une fiche de panel VPN classique. */
+/** Les cinq onglets (SSH, VLESS, VMESS, Trojan, SS). Le client règle tout dans SSH ; les autres onglets s'ouvrent une fois la configuration enregistrée et reprennent les mêmes réglages. */
 @Composable
 private fun ConfigTabs(links: Map<String, String>, ssh: AsSsh?, label: String, modifier: Modifier = Modifier, scroll: Boolean = true,
-    accountId: Int? = null, savedSni: String = "", savedHost: String = "") {
+    unlocked: Boolean = true, editor: (@Composable ColumnScope.() -> Unit)? = null) {
     val tabs = (if (ssh != null) listOf("ssh") else emptyList()) + listOf("vless", "vmess", "trojan", "shadowsocks").filter { links.containsKey(it) }
     var tab by remember(tabs) { mutableStateOf(tabs.firstOrNull() ?: "") }
-    val clip = LocalClipboardManager.current
     Column((if (scroll) modifier.verticalScroll(rememberScrollState()) else modifier).padding(20.dp)) {
         Text("Vos configurations", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
@@ -368,16 +367,18 @@ private fun ConfigTabs(links: Map<String, String>, ssh: AsSsh?, label: String, m
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             tabs.forEach { t ->
                 val sel = tab == t
-                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) AcGreen else Color.White.copy(alpha = 0.08f))
-                    .clickable { tab = t }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text(t.uppercase().let { if (it == "SHADOWSOCKS") "SS" else it }, color = if (sel) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                val locked = !unlocked && t != "ssh"
+                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel && !locked) AcGreen else Color.White.copy(alpha = if (locked) 0.04f else 0.08f))
+                    .clickable(enabled = !locked) { tab = t }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(t.uppercase().let { if (it == "SHADOWSOCKS") "SS" else it }, color = if (sel && !locked) Color.Black else Color.White.copy(alpha = if (locked) 0.35f else 1f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
+        if (!unlocked) Text("Réglez la configuration (onglet SSH) puis touchez « Enregistrer » : les autres protocoles s'ouvriront avec les mêmes réglages.", color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(16.dp))
         if (tab == "ssh" && ssh != null) {
-            SshConfigBlock(ssh, accountId, savedSni, savedHost)
-        } else if (tab.isNotEmpty() && links[tab] != null) {
+            SshConfigBlock(ssh, editor)
+        } else if (unlocked && tab.isNotEmpty() && links[tab] != null) {
             ProtectedLink(tab, links[tab]!!)
         }
     }
@@ -406,29 +407,73 @@ private fun ProtectedLink(tab: String, link: String) {
         dismissButton = { TextButton({ dialog = "" }) { Text("Annuler", color = Color.White) } })
 }
 
+private val SSH_MODES = listOf("SSH-Direct", "SSH-Proxy", "SSH-Payload", "SSH-Proxy-Payload", "SSH-TLS", "SSH-TLS-Proxy", "SSH-TLS-Payload", "SSH-TLS-Proxy-Payload", "SSH-DNSTT")
+
 /** Affiche une adresse IP sous forme masquée (84.•••.•••.5). Un nom d'hôte reste affiché tel quel. La copie garde la vraie valeur. */
 private fun maskHost(h: String): String {
     val p = h.split(".")
     return if (p.size == 4 && p.all { it.isNotEmpty() && it.all { c -> c.isDigit() } }) p[0] + ".•••.•••." + p[3] else h
 }
 
-private val SSH_MODES = listOf("SSH-Direct", "SSH-Proxy", "SSH-Payload", "SSH-Proxy-Payload", "SSH-TLS", "SSH-TLS-Proxy", "SSH-TLS-Payload", "SSH-TLS-Proxy-Payload", "SSH-DNSTT")
+private val HOST_BRANDS = listOf("WhatsApp" to "whatsapp.net", "Facebook" to "facebook.com", "Facebook 0" to "0.facebook.com", "Telegram" to "telegram.org", "Google" to "www.google.com", "internet.com" to "internet.com")
 
-/** Onglet SSH : le client choisit le mode, règle SNI / proxy / payload (le sien ou celui d'Atlas), puis copie sa configuration. */
+/** L'hôte de base, plus quatre variantes avec un préfixe illisible (ex. hgihsb.whatsapp.net). */
+private fun hostVariants(base: String): List<String> {
+    val letters = ('a'..'z')
+    return listOf(base) + List(4) { (1..6).map { letters.random() }.joinToString("") + "." + base }
+}
+
+/** Réglages communs : valables pour SSH, VLESS, VMess, Trojan et SS. */
 @Composable
-private fun SshConfigBlock(ssh: AsSsh, accountId: Int? = null, savedSni: String = "", savedHost: String = "") {
+private fun SharedConfigEditor(tls: Boolean, sni: String, onSni: (String) -> Unit, host: String, onHost: (String) -> Unit,
+    payload: String, onPayload: (String) -> Unit, saved: Boolean, onDefaults: () -> Unit, onSave: () -> Unit) {
+    var variants by remember { mutableStateOf(emptyList<String>()) }
+    var brand by remember { mutableStateOf("") }
+    Text("Réglages communs", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    Text("Ce que vous réglez ici sert aussi pour VLESS, VMess, Trojan et SS.", color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+    if (tls) { LineField(sni, onSni, "SNI"); Spacer(Modifier.height(10.dp)) }
+    LineField(host, onHost, "Host")
+    Spacer(Modifier.height(8.dp))
+    Text("Choisissez un hôte, ou tapez le vôtre ci-dessus (le résultat dépend de l'opérateur) :", color = Atlas.Grey, fontSize = 11.sp)
+    Spacer(Modifier.height(6.dp))
+    HOST_BRANDS.chunked(3).forEach { rowB ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            rowB.forEach { (n, h) -> LinkChip(n, Icons.Filled.Autorenew, Modifier.weight(1f)) { brand = n; variants = hostVariants(h) } }
+        }
+    }
+    if (variants.isNotEmpty()) {
+        Text(brand + " : touchez un hôte", color = Atlas.Grey, fontSize = 11.sp)
+        Spacer(Modifier.height(6.dp))
+        variants.forEach { v ->
+            LinkChip(v, Icons.Filled.Autorenew, Modifier.fillMaxWidth()) { onHost(v); onPayload(payloadPresets(v)[0].second); variants = emptyList() }
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    LineField(payload, onPayload, "Payload")
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        payloadPresets(host.ifBlank { "whatsapp.net" }).forEach { (n, p) -> LinkChip("Payload " + n, Icons.Filled.Autorenew, Modifier.weight(1f)) { onPayload(p) } }
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LinkChip("Régénérer par défaut", Icons.Filled.Autorenew, Modifier.weight(1f)) { onDefaults() }
+        LinkChip(if (saved) "Enregistré ✓" else "Enregistrer", Icons.Filled.Lock, Modifier.weight(1f)) { onSave() }
+    }
+}
+
+/** Onglet SSH : fiche de connexion (hôte, port, payload), mode au choix, et les réglages communs quand ils sont fournis. */
+@Composable
+private fun SshConfigBlock(ssh: AsSsh, editor: (@Composable ColumnScope.() -> Unit)? = null) {
     val clip = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
-    var hostH by remember(savedHost) { mutableStateOf(savedHost) }
-    var saved by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf("SSH-Payload") }
     var menu by remember { mutableStateOf(false) }
-    var port by remember(ssh.port) { mutableStateOf(ssh.port.toString()) }
+    val port = ssh.port.toString()
     var sni by remember { mutableStateOf("whatsapp.net") }
     var proxy by remember { mutableStateOf("") }
     var payload by remember(ssh.payload) { mutableStateOf(ssh.payload) }
     val tls = mode.contains("TLS"); val usesProxy = mode.contains("Proxy"); val usesPayload = mode.contains("Payload"); val dnstt = mode.endsWith("DNSTT")
-    ConfigBlock("SSH", "Choisissez le protocole, réglez les champs, puis copiez.") {
+    ConfigBlock("SSH", "Choisissez le protocole, puis copiez.") {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.04f)).padding(12.dp)) {
             Text("SSH via WebSocket", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text("Utilisez l'hôte et la charge utile avec vos identifiants de connexion.", color = Atlas.Grey, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
@@ -450,32 +495,12 @@ private fun SshConfigBlock(ssh: AsSsh, accountId: Int? = null, savedSni: String 
             }
         }
         Spacer(Modifier.height(10.dp))
-        KV("Hôte", maskHost(ssh.host)); KV("Utilisateur", ssh.username); KV("Mot de passe", ssh.password)
-        Spacer(Modifier.height(10.dp))
-        LineField(port, { port = it.filter { c -> c.isDigit() }.take(5) }, "Port")
-        if (tls) { Spacer(Modifier.height(10.dp)); LineField(sni, { sni = it.take(200) }, "SNI (ex. whatsapp.net)") }
+        KV("Hôte", maskHost(ssh.host)); KV("Port", port); KV("Utilisateur", ssh.username); KV("Mot de passe", ssh.password)
+        if (tls && editor == null) { Spacer(Modifier.height(10.dp)); LineField(sni, { sni = it.take(200) }, "SNI (ex. whatsapp.net)") }
         if (usesProxy) { Spacer(Modifier.height(10.dp)); LineField(proxy, { proxy = it.take(200) }, "Proxy (hôte:port)") }
-        if (usesPayload) { Spacer(Modifier.height(10.dp)); LineField(payload, { payload = it.take(2000); saved = false }, "Payload (collez le vôtre ici)") }
+        if (usesPayload && editor == null) { Spacer(Modifier.height(10.dp)); LineField(payload, { payload = it.take(2000) }, "Payload (collez le vôtre ici)") }
         if (dnstt) Text("DNSTT demande un serveur DNS dédié : pas encore disponible sur ce serveur.", color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-        if (usesPayload) {
-            Spacer(Modifier.height(10.dp))
-            Text("Hôtes à tester avec votre SIM (le résultat dépend de l'opérateur) :", color = Atlas.Grey, fontSize = 11.sp)
-            Spacer(Modifier.height(6.dp))
-            listOf(
-                listOf("WhatsApp" to "whatsapp.net", "Facebook" to "free.facebook.com", "Facebook 0" to "0.facebook.com"),
-                listOf("Telegram" to "telegram.org", "Google" to "www.google.com", "internet.com" to "internet.com")
-            ).forEach { rowHosts ->
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowHosts.forEach { (n, h) -> LinkChip(n, Icons.Filled.Autorenew, Modifier.weight(1f)) { hostH = h; payload = payloadPresets(h)[0].second; saved = false } }
-                }
-            }
-        }
-        if (accountId != null) {
-            Spacer(Modifier.height(4.dp))
-            LinkChip(if (saved) "Enregistré ✓" else "Enregistrer", Icons.Filled.Lock, Modifier.fillMaxWidth()) {
-                scope.launch { if (AtlasServersApi.saveConfig(accountId, savedSni, payload, hostH.ifBlank { savedHost })) saved = true }
-            }
-        }
+        if (editor != null) { Spacer(Modifier.height(16.dp)); editor() }
         Spacer(Modifier.height(10.dp))
         LinkChip("Copier cette configuration SSH", Icons.Filled.ContentCopy, Modifier.fillMaxWidth()) {
             val t = StringBuilder("Mode: " + mode + "\nHost: " + ssh.host + "\nPort: " + port + "\nUser: " + ssh.username + "\nPassword: " + ssh.password)
@@ -510,6 +535,11 @@ private fun ResultPage(c: AsCreated, onBack: () -> Unit) {
     var showPublish by remember { mutableStateOf(false) }
     BackHandler { onBack() }
     val links = remember(c, sni, hostHeader) { buildAllLinksLocal(c, sni, hostHeader) }
+    val editor: @Composable ColumnScope.() -> Unit = {
+        SharedConfigEditor(c.tls, sni, { sni = it; saved = false }, hostHeader, { hostHeader = it; saved = false }, payload, { payload = it; saved = false }, saved,
+            { val def = smartDefaultsLocal(); sni = def.first; hostHeader = def.second; payload = def.third; saved = false },
+            { scope.launch { if (AtlasServersApi.saveConfig(c.id, sni, payload, hostHeader)) saved = true } })
+    }
     val ssh = c.sshUser?.let { AsSsh(it, c.password, c.sshHost, c.sshPort, payload) }
     PageScaffold("Votre compte est prêt", onBack) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp)) {
@@ -521,44 +551,13 @@ private fun ResultPage(c: AsCreated, onBack: () -> Unit) {
                     if (c.sshUser == null) Text("SSH non proposé sur ce serveur pour le moment.", color = Atlas.Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            Text("Réglages (modifiables avant de publier)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            if (c.tls) LineField(sni, { sni = it; saved = false }, "SNI")
-            else Text("SNI : inactif pour l'instant (ce serveur n'a pas encore de TLS). Le Host ci-dessous est utilisé.", color = Atlas.Grey, fontSize = 11.sp)
-            Spacer(Modifier.height(10.dp))
-            LineField(hostHeader, { hostHeader = it; saved = false }, "Host")
-            Spacer(Modifier.height(8.dp))
-            Text("Hôtes à tester avec votre SIM (le résultat dépend de l'opérateur) :", color = Atlas.Grey, fontSize = 11.sp)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("WhatsApp" to "whatsapp.net", "Facebook" to "free.facebook.com").forEach { (n, h) -> LinkChip(n, Icons.Filled.Autorenew, Modifier.weight(1f)) { hostHeader = h; saved = false } }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("Facebook 0" to "0.facebook.com", "Telegram" to "telegram.org").forEach { (n, h) -> LinkChip(n, Icons.Filled.Autorenew, Modifier.weight(1f)) { hostHeader = h; saved = false } }
-            }
-            Spacer(Modifier.height(10.dp))
-            LineField(payload, { payload = it; saved = false }, "Payload")
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                payloadPresets(hostHeader.ifBlank { "whatsapp.net" }).forEach { (n, p) -> LinkChip("Payload " + n, Icons.Filled.Autorenew, Modifier.weight(1f)) { payload = p; saved = false } }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LinkChip("Régénérer par défaut", Icons.Filled.Autorenew, Modifier.weight(1f)) {
-                    val def = smartDefaultsLocal(); sni = def.first; hostHeader = def.second; payload = def.third; saved = false
-                }
-                LinkChip(if (saved) "Enregistré ✓" else "Enregistrer et sécuriser", Icons.Filled.Lock, Modifier.weight(1f)) {
-                    scope.launch { if (AtlasServersApi.saveConfig(c.id, sni, payload, hostHeader)) saved = true }
-                }
-            }
             Spacer(Modifier.height(22.dp))
-            ConfigTabs(links, ssh, c.label, scroll = false, accountId = c.id, savedSni = sni, savedHost = hostHeader)
+            if (ssh == null) { ConfigBlock("Réglages", "Valables pour tous les protocoles.") { editor() }; Spacer(Modifier.height(16.dp)) }
+            ConfigTabs(links, ssh, c.label, scroll = false, unlocked = saved, editor = editor)
             Spacer(Modifier.height(10.dp))
-            WhiteButton("Publier dans Atlas Connect", true) { showPublish = true }
+            WhiteButton("Publier dans Atlas Connect", saved) { showPublish = true }
             Spacer(Modifier.height(10.dp))
-            Text("Une fois publié, ce serveur apparaît tout de suite pour les clients du pays choisi, dans l'écran Atlas Connect.", color = Atlas.Grey, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(if (saved) "Une fois publié, ce serveur apparaît tout de suite pour les clients du pays choisi, dans l'écran Atlas Connect." else "Enregistrez d'abord votre configuration (onglet SSH) pour pouvoir publier.", color = Atlas.Grey, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(30.dp))
         }
     }
@@ -611,7 +610,7 @@ private fun PublishDialog(accountId: Int, onDismiss: () -> Unit, onDone: () -> U
                 Spacer(Modifier.height(6.dp))
                 Text("Les tarifs sont fixés par Atlas : vous choisissez seulement gratuit ou payant.", color = Atlas.Grey, fontSize = 11.sp)
                 Spacer(Modifier.height(10.dp))
-                Text("Protocole publié : VLESS (le plus rapide et le plus discret)", color = Atlas.Grey, fontSize = 12.sp)
+                Text("Votre configuration enregistrée sera publiée telle quelle.", color = Atlas.Grey, fontSize = 12.sp)
             }
         },
         confirmButton = { TextButton({ scope.launch { if (AtlasServersApi.publish(accountId, country, operator, "vless", if (paid) "paid" else "free")) onDone() } }, enabled = country.length == 2) { Text("Publier", color = AcGreen) } },
